@@ -1,0 +1,56 @@
+# Agentic Telecom
+
+An on-call AI analyst for a mobile carrier's support team, built on Cohere. When support contacts spike or drop, it investigates like an analyst would, tells a broken app release apart from a network fault or a billing mistake, and proposes one action for a human to approve.
+
+**Built with:** Cohere Command A (tool use), Embed v4 + Rerank 3.5 (retrieval), Python, FastAPI, SQLite, Docker.
+
+## Working version (v1)
+
+The first working version (then called DriftScout) is in [`archive/telecom_v1/`](archive/telecom_v1/). It has four planted incidents across four Canadian regions:
+
+| Region | What a contact-volume dashboard says | What actually happened |
+|---|---|---|
+| ON | Contacts down, "looks improved" | New app release broke in-app support chat, so customers can't reach support |
+| QC | "The new app broke it" | A network backhaul link is degrading; the app patch is a red herring |
+| BC | "The new app broke it" | A billing plan migration overcharged customers without notice |
+| AB | One alert | A 25-minute portal outage caused a one-hour spike; no action needed |
+
+The agent queries contact, network, app and billing data plus a change log and customer messages, retrieves the matching runbook, and proposes one action that a human must approve. An eval scores it against the known answers and against the dashboard rule (which gets 1 of 4 right). See [its README](archive/telecom_v1/README.md) to run it.
+
+## Rebuild in progress (v2)
+
+v2 is a clean rewrite aimed at a demo at CUSEC (January 2027): LangGraph orchestration with a human-approval step, tools exposed over MCP, Qdrant for retrieval, 20+ eval scenarios, Docker Compose, and pluggable "domain packs" so the same agent can run on other industries.
+
+## Setup
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate        # Windows; use source .venv/bin/activate on macOS/Linux
+pip install -e ".[dev]"
+cp .env.example .env          # add COHERE_API_KEY
+pytest
+```
+
+## Progress
+
+| Step | Piece | Status |
+|---|---|---|
+| 1. Data | Project skeleton: package layout, central settings (`config.py`), tests, git | ✅ Done (2026-11-30) |
+| 1. Data | Domain pack layout + telecom data generator + eval scenarios | ⏳ Next |
+| 2. Tools | SQL + search tools, Qdrant index (Cohere Embed + Rerank), MCP server | — |
+| 3. Agent | LangGraph agent on Cohere with a human-approval step | — |
+| 4. App | FastAPI + web page + Docker Compose + hosted demo | — |
+| 5. Evals | Eval report, Langfuse tracing | — |
+
+## Layout
+
+```
+src/agentic_telecom/   the package
+  config.py            all settings, read from .env
+tests/                 pytest tests
+archive/               earlier working version (telecom v1)
+```
+
+## License
+
+[MIT](LICENSE)

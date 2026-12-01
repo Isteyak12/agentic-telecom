@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriftScout</title>
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --ink: #1c1c1a; --ink-2: #5c5c57; --ink-3: #8f8f88;
+  --line: #e4e4df; --accent: #3d5afe; --code: #f1f1ee;
+  --good: #1e7d4f; --warn: #a65f00; --bad: #c0362c;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141413; --surface: #1d1d1b; --ink: #ececea; --ink-2: #a9a9a3; --ink-3: #75756f;
+          --line: #2e2e2b; --accent: #8c9eff; --code: #252523; --good: #5cc48d; --warn: #e3a64a; --bad: #f07a6e; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--ink-2); flex: 1 1 280px; }
+.pill { font: 12px var(--mono); padding: 3px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink-2); background: var(--surface); }
+.pill b { color: var(--ink); }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+@media (max-width: 720px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.card .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-2); }
+.card .val { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .delta { font-size: 12px; color: var(--ink-3); margin-left: 4px; font-weight: 400; }
+.card svg { display: block; width: 100%; height: 38px; margin: 4px 0 6px; overflow: visible; }
+.card .dash { font-size: 12px; color: var(--ink-2); border-top: 1px dashed var(--line); padding-top: 6px; }
+.ask { display: flex; gap: 8px; }
+.ask input { flex: 1; min-width: 0; font: inherit; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 10px 16px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #111; } }
+button:disabled { opacity: .5; cursor: default; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 24px; }
+.chip { font-size: 13px; padding: 5px 11px; border-radius: 99px; color: var(--ink-2); text-align: left; }
+.chip:hover { color: var(--ink); border-color: var(--ink-3); }
+#trace { display: flex; flex-direction: column; gap: 8px; }
+.ev { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; animation: in .25s ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } }
+.ev .k { font: 12px var(--mono); color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.ev.plan { color: var(--ink-2); font-style: italic; border-style: dashed; }
+.ev pre { font: 12.5px/1.45 var(--mono); background: var(--code); border-radius: 6px; padding: 8px 10px; margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; }
+details summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+table { border-collapse: collapse; font: 12px var(--mono); margin-top: 6px; display: block; overflow-x: auto; }
+td, th { padding: 2px 10px 2px 0; text-align: left; white-space: nowrap; }
+th { color: var(--ink-3); font-weight: 400; }
+.verdict { border: 1.5px solid var(--accent); padding: 16px; }
+.verdict h2 { margin: 2px 0 4px; font-size: 18px; }
+.verdict ul { margin: 8px 0; padding-left: 20px; }
+.verdict .vs { font-size: 13px; color: var(--ink-2); }
+.verdict .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.ok { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.meta { font: 12px var(--mono); color: var(--ink-3); padding: 2px 4px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DriftScout</h1>
+    <span class="sub">On-call agent for a mobile carrier's support team. It tells a broken app release apart from a network fault or a billing mistake.</span>
+    <span class="pill" id="mode">…</span>
+    <span class="pill" id="score" hidden></span>
+  </header>
+
+  <section class="cards" id="cards"></section>
+
+  <form class="ask" id="form">
+    <input id="q" placeholder="Ask about a region, e.g. “Can we roll v5.2 out everywhere?”" autocomplete="off">
+    <button class="primary" id="go">Investigate</button>
+  </form>
+  <div class="chips" id="chips"></div>
+
+  <section id="trace"></section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LABEL = {
+  app_regression: 'App release regression', network_degradation: 'Network degradation', billing_error: 'Billing error', healthy: 'Healthy',
+  rollback_release: 'Roll back the app release', dispatch_network: 'Dispatch network ops', fix_billing: 'Pause change & credit customers', no_action: 'No action',
+};
+const NAME = { ON: 'Ontario', QC: 'Quebec', BC: 'British Columbia', AB: 'Alberta' };
+let state = { regions: {}, live: false };
+
+function spark(daily) {
+  const w = 200, h = 38, v = daily.map(d => d[1]), lo = 0, hi = Math.max(...v) * 1.15;
+  const x = i => i / (v.length - 1) * w, y = r => h - (r - lo) / (hi - lo) * h;
+  const pts = v.map((r, i) => `${x(i).toFixed(1)},${y(r).toFixed(1)}`).join(' ');
+  const hits = daily.map(([d, r], i) =>
+    `<circle cx="${x(i)}" cy="${y(r)}" r="7" fill="transparent"><title>${d}: ${r.toLocaleString()} contacts</title></circle>`).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Daily support contacts, 14 days">
+    <polyline points="${pts}" fill="none" stroke="var(--ink-2)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <circle cx="${x(v.length - 1)}" cy="${y(v.at(-1))}" r="3.5" fill="var(--ink)"/>${hits}</svg>`;
+}
+
+async function load() {
+  const o = await (await fetch('/api/overview')).json();
+  state.live = o.live;
+  $('#mode').innerHTML = o.live ? `live · <b>${esc(o.model)}</b>` : `<b>replay</b> · no API key`;
+  if (o.eval) {
+    $('#score').hidden = false;
+    $('#score').innerHTML = `eval · agent <b>${o.eval.agent_correct}/${o.eval.n}</b> · dashboard rule <b>${o.eval.dashboard_correct}/${o.eval.n}</b>`;
+  }
+  $('#cards').innerHTML = o.regions.map(l => {
+    state.regions[l.region] = l;
+    const last = l.daily.at(-1)[1], ch = Math.round(l.dashboard.change * 100);
+    const says = l.dashboard.diagnosis === 'healthy'
+      ? (ch < -10 ? `<span class="ok">▼ looks improved</span>` : `<span class="ok">● looks normal</span>`)
+      : `<span class="bad">▲ “new app broke it”</span>`;
+    return `<div class="card"><div class="top"><span>${esc(NAME[l.region] || l.region)}</span><span>contacts/day</span></div>
+      <div class="val">${last.toLocaleString()}<span class="delta">${ch > 0 ? '+' : ''}${ch}% vs 7d</span></div>
+      ${spark(l.daily)}<div class="dash">Dashboard: ${says}</div></div>`;
+  }).join('');
+  $('#chips').innerHTML = o.examples.map(e =>
+    `<button class="chip" data-q="${esc(e.question)}" ${!o.live && !e.replay ? 'disabled title="No recorded run yet"' : ''}>${esc(e.question)}</button>`).join('');
+  document.querySelectorAll('.chip').forEach(b => b.onclick = () => { $('#q').value = b.dataset.q; investigate(); });
+}
+
+function add(cls, html) {
+  const d = document.createElement('div');
+  d.className = 'ev ' + cls; d.innerHTML = html;
+  $('#trace').appendChild(d);
+  d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  return d;
+}
+
+function table(r) {
+  if (r.error) return `<pre class="bad">${esc(r.error)}</pre>`;
+  if (r.results) return r.results.map(x => `<pre><b>${esc(x.source)}</b>${x.score != null ? `  · rerank ${x.score}` : ''}\n${esc(x.text)}</pre>`).join('')
+    + `<div class="meta">${esc(r.retriever)}</div>`;
+  return `<table><tr>${r.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${
+    r.rows.map(row => `<tr>${row.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>${r.truncated ? `<div class="meta">${esc(r.truncated)}</div>` : ''}`;
+}
+
+function render(ev) {
+  if (ev.type === 'plan') add('plan', esc(ev.text));
+  else if (ev.type === 'tool_call' && ev.name !== 'submit_verdict')
+    add('call', `<div class="k">${esc(ev.name)}</div><pre>${esc(ev.args.query ?? JSON.stringify(ev.args))}</pre>`);
+  else if (ev.type === 'tool_result') {
+    const n = ev.result.rows ? `${ev.result.rows.length} rows` : ev.result.results ? `${ev.result.results.length} passages` : 'error';
+    add('result', `<details><summary>${esc(ev.name)} → ${n}</summary>${table(ev.result)}</details>`);
+  }
+  else if (ev.type === 'verdict') verdict(ev);
+  else if (ev.type === 'answer') add('', esc(ev.text));
+  else if (ev.type === 'notice') add('', `<span class="warn">${esc(ev.text)}</span>`);
+  else if (ev.type === 'error') add('', `<span class="bad">${esc(ev.text)}</span>`);
+  else if (ev.type === 'done') {
+    const m = document.createElement('div'); m.className = 'meta';
+    m.textContent = `${ev.source}${ev.model ? ' · ' + ev.model : ''} · ${ev.tool_calls} tool calls${ev.seconds ? ' · ' + ev.seconds + 's' : ''}`;
+    $('#trace').appendChild(m);
+  }
+}
+
+function verdict(v) {
+  const dash = state.regions[v.region]?.dashboard;
+  const agrees = dash && dash.diagnosis === v.diagnosis;
+  const d = add('verdict', `<div class="k">Verdict · ${esc(NAME[v.region] || v.region)} · awaiting approval</div>
+    <h2>${esc(LABEL[v.diagnosis] || v.diagnosis)} → ${esc(LABEL[v.action] || v.action)}</h2>
+    <ul>${(v.evidence || []).map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+    <div class="vs">Runbook: ${esc(v.runbook)}${dash ? ` · Dashboard said: <span class="${agrees ? 'ok' : 'bad'}">${esc(LABEL[dash.diagnosis])}</span>` : ''}</div>
+    <div class="row"><button class="primary" data-a="1">Approve action</button><button data-a="0">Reject</button><span class="meta"></span></div>`);
+  d.querySelectorAll('button').forEach(b => b.onclick = async () => {
+    d.querySelectorAll('button').forEach(x => x.disabled = true);
+    const st = d.querySelector('.row .meta');
+    if (b.dataset.a === '0') { st.textContent = 'Rejected. Nothing was executed.'; return; }
+    await fetch('/api/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ region: v.region, diagnosis: v.diagnosis, action: v.action, summary: (v.evidence || []).join(' | ') }) });
+    st.innerHTML = `<span class="ok">✓ Approved and logged to the actions table.</span>`;
+  });
+}
+
+async function investigate() {
+  const q = $('#q').value.trim();
+  if (!q) return;
+  $('#go').disabled = true; $('#trace').innerHTML = '';
+  add('', `<div class="k">question</div>${esc(q)}`);
+  try {
+    const res = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n'); buf = parts.pop();
+      parts.forEach(p => p.startsWith('data: ') && render(JSON.parse(p.slice(6))));
+    }
+  } catch (e) { render({ type: 'error', text: e.message }); }
+  $('#go').disabled = false;
+}
+
+$('#form').onsubmit = e => { e.preventDefault(); investigate(); };
+load();
+</script>
+</body>
+</html>

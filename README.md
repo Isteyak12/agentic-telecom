@@ -15,7 +15,21 @@ The first working version (then called DriftScout) is in [`archive/telecom_v1/`]
 | BC | "The new app broke it" | A billing plan migration overcharged customers without notice |
 | AB | One alert | A 25-minute portal outage caused a one-hour spike; no action needed |
 
-The agent queries contact, network, app and billing data plus a change log and customer messages, retrieves the matching runbook, and proposes one action that a human must approve. An eval scores it against the known answers and against the dashboard rule (which gets 1 of 4 right). See [its README](archive/telecom_v1/README.md) to run it.
+The agent queries contact, network, app and billing data plus a change log and customer messages, retrieves the matching runbook, and proposes one action that a human must approve. See [its README](archive/telecom_v1/README.md) to run it.
+
+**Live eval result (2026-12-08, `command-a-03-2025`):**
+
+| Region | Expected | Agent | Dashboard rule | Tool calls | Seconds |
+|---|---|---|---|---|---|
+| ON | app regression | ✓ | ✗ (healthy) | 7 | 23.9 |
+| QC | network degradation | ✓ | ✗ (app regression) | 6 | 17.4 |
+| BC | billing error | ✓ | ✗ (app regression) | 7 | 18.1 |
+| AB | healthy | ✓ | ✓ | 8 | 18.3 |
+| **Total** | | **4/4** | **1/4** | | |
+
+A case counts as correct only if both the diagnosis and the proposed action match. Raw results: [`eval_results.json`](archive/telecom_v1/eval_results.json).
+
+**Known limitation:** only 4 cases, and the score checks the final answer, not the evidence. In the QC run the agent reached the right answer from the change log and customer messages but never queried the dropped-call rate, the strongest signal. v2 adds 20+ scenarios and checks which evidence the agent used.
 
 ## Rebuild in progress (v2)
 
@@ -36,6 +50,7 @@ pytest
 | Step | Piece | Status |
 |---|---|---|
 | 1. Data | Project skeleton: package layout, central settings (`config.py`), tests, git | ✅ Done (2026-11-30) |
+| 0. Baseline | v1 run live against Cohere: 4/4 vs. dashboard rule 1/4 | ✅ Done (2026-12-08) |
 | 1. Data | Domain pack layout + telecom data generator + eval scenarios | ⏳ Next |
 | 2. Tools | SQL + search tools, Qdrant index (Cohere Embed + Rerank), MCP server | — |
 | 3. Agent | LangGraph agent on Cohere with a human-approval step | — |

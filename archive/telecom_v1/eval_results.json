@@ -1,0 +1,49 @@
+{
+ "mode": "live",
+ "model": "command-a-03-2025",
+ "n": 4,
+ "agent_correct": 4,
+ "dashboard_correct": 1,
+ "cases": [
+  {
+   "region": "ON",
+   "expected": "app_regression",
+   "agent": "app_regression",
+   "agent_ok": true,
+   "dashboard": "healthy",
+   "dashboard_ok": false,
+   "tool_calls": 7,
+   "seconds": 23.9
+  },
+  {
+   "region": "QC",
+   "expected": "network_degradation",
+   "agent": "network_degradation",
+   "agent_ok": true,
+   "dashboard": "app_regression",
+   "dashboard_ok": false,
+   "tool_calls": 6,
+   "seconds": 17.4
+  },
+  {
+   "region": "BC",
+   "expected": "billing_error",
+   "agent": "billing_error",
+   "agent_ok": true,
+   "dashboard": "app_regression",
+   "dashboard_ok": false,
+   "tool_calls": 7,
+   "seconds": 18.1
+  },
+  {
+   "region": "AB",
+   "expected": "healthy",
+   "agent": "healthy",
+   "agent_ok": true,
+   "dashboard": "healthy",
+   "dashboard_ok": true,
+   "tool_calls": 8,
+   "seconds": 18.3
+  }
+ ]
+}

@@ -51,7 +51,9 @@ pytest
 |---|---|---|
 | 1. Data | Project skeleton: package layout, central settings (`config.py`), tests, git | ✅ Done (2026-11-30) |
 | 0. Baseline | v1 run live against Cohere: 4/4 vs. dashboard rule 1/4 | ✅ Done (2026-12-08) |
-| 1. Data | Domain pack layout + telecom data generator + eval scenarios | ⏳ Next |
+| 1. Data | 2a. Domain pack layout: `DomainPack` contract, telecom pack, runbooks | ✅ Done (2026-12-09) |
+| 1. Data | 2b. Configurable telecom data generator | ⏳ Next |
+| 1. Data | 2c. 20+ eval scenarios that also check evidence | — |
 | 2. Tools | SQL + search tools, Qdrant index (Cohere Embed + Rerank), MCP server | — |
 | 3. Agent | LangGraph agent on Cohere with a human-approval step | — |
 | 4. App | FastAPI + web page + Docker Compose + hosted demo | — |
@@ -62,6 +64,9 @@ pytest
 ```
 src/agentic_telecom/   the package
   config.py            all settings, read from .env
+  domains/             one folder per industry ("domain pack")
+    base.py            what every pack must provide
+    telecom/           diagnoses, actions, tables, runbooks/ for telecom
 tests/                 pytest tests
 archive/               earlier working version (telecom v1)
 ```

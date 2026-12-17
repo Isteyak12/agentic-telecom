@@ -8,3 +8,9 @@ def test_root_is_project_folder():
 def test_defaults():
     assert settings.domain == "telecom"
     assert settings.data_dir.name == "data"
+
+
+def test_model_names_look_right():
+    assert settings.chat_model.startswith("command-")
+    assert settings.embed_model.startswith("embed-")
+    assert settings.rerank_model.startswith("rerank-")

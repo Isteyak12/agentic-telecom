@@ -30,6 +30,12 @@ class Settings:
     domain: str = os.getenv("AGENTIC_TELECOM_DOMAIN", "telecom")     # which domain pack to load
     data_dir: Path = Path(os.getenv("AGENTIC_TELECOM_DATA_DIR", ROOT / "data"))
 
+    # Cohere models. Change them in .env, not in code. The chat model stays on the one
+    # v1 was scored with until the eval shows command-a-plus-05-2026 does better.
+    chat_model: str = os.getenv("AGENTIC_TELECOM_CHAT_MODEL", "command-a-03-2025")
+    embed_model: str = os.getenv("AGENTIC_TELECOM_EMBED_MODEL", "embed-v5.0-fast")
+    rerank_model: str = os.getenv("AGENTIC_TELECOM_RERANK_MODEL", "rerank-v5.0-fast")
+
     @property
     def live(self) -> bool:
         """True when we can call Cohere; otherwise the app falls back to recorded runs."""

@@ -2,7 +2,7 @@
 
 An on-call AI analyst for a mobile carrier's support team, built on Cohere. When support contacts spike or drop, it investigates like an analyst would, tells a broken app release apart from a network fault or a billing mistake, and proposes one action for a human to approve.
 
-**Built with:** Cohere Command A (tool use), Embed v4 + Rerank 3.5 (retrieval), Python, FastAPI, SQLite, Docker.
+**Built with:** Cohere Command A (tool use), Embed 5 + Rerank 5 (retrieval), Python, FastAPI, SQLite, Docker.
 
 ## Working version (v1)
 

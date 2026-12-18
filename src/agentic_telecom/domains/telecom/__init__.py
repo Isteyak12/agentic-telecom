@@ -32,6 +32,6 @@ network_daily(region, day, dropped_call_pct, data_success_pct, sites_alarming)
 app_daily(region, day, app_version, crash_free_pct, chat_error_pct, one_star_reviews)
 billing_daily(region, day, invoices, avg_bill, credit_requests)
 changes(region, ts, system, change, notes)
-ticket_samples(region, ts, channel, category, text)""",
+ticket_samples(region, ts, channel, category, lang, text)   -- lang is 'en' or 'fr'""",
     runbook_dir=Path(__file__).parent / "runbooks",
 )

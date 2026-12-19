@@ -58,7 +58,9 @@ pytest
 | 2. Tools | 3a. SQL tool: read-only (SQLite allow-list), row and time limits, readable errors, records which tables were read; works on generated and real data | ✅ Done (2026-12-19) |
 | 2. Tools | 3b. Runbook search: Cohere Embed 5 + Qdrant (local mode) + Rerank 5, index cached, rate-limit retry; 7/7 live questions (2 in French) find the right runbook | ✅ Done (2026-12-19) |
 | 2. Tools | 3c. MCP server exposing the tools | ⏳ Next |
-| 3. Agent | LangGraph agent on Cohere with a human-approval step and parallel tool calls, then a root-cause summary of the approved incident | — |
+| 3. Agent | 4a. Investigation loop (LangGraph, Command A Plus): policy guard on the verdict, empty results not counted as evidence, budget warning before the step limit. First live runs: Quebec demo ✅, real Verizon outage ✅ (command-a-03-2025 failed Quebec 4 times) | ✅ Done (2026-12-19) |
+| 3. Agent | 4b. Human-approval pause (LangGraph interrupt), then a root-cause summary of the approved incident | ⏳ Next |
+| 3. Agent | 4c. Eval runner: all scenarios + real cases, both models, score report | — |
 | 4. App | FastAPI + web page with live agent progress, background worker for runs, Docker Compose, hosted demo | — |
 | 5. Evals | Eval report, Langfuse tracing | — |
 
@@ -76,6 +78,8 @@ src/agentic_telecom/   the package
   tools/               what the agent can call; plain Python, tested without an LLM
     sql.py             read-only SQL over any SQLite database
     search.py          runbook search: Embed -> Qdrant -> Rerank
+  llm.py               Cohere client + retry on rate limits
+  agent.py             the investigation agent (python -m agentic_telecom.agent demo-qc | fcc:vz-2024-09)
 tests/                 pytest tests
 archive/               earlier working version (telecom v1)
 ```

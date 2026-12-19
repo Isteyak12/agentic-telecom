@@ -32,6 +32,10 @@ network_daily(region, day, dropped_call_pct, data_success_pct, sites_alarming)
 app_daily(region, day, app_version, crash_free_pct, chat_error_pct, one_star_reviews)
 billing_daily(region, day, invoices, avg_bill, credit_requests)
 changes(region, ts, system, change, notes)
-ticket_samples(region, ts, channel, category, lang, text)   -- lang is 'en' or 'fr'""",
+ticket_samples(region, ts, channel, category, lang, text)   -- lang is 'en' or 'fr'
+contacts_hourly has one row per region and hour: ts is 'YYYY-MM-DD HH:MM', so daily totals need GROUP BY substr(ts, 1, 10).
+The other KPI tables have one row per region and day ('YYYY-MM-DD'). cat_* count contacts by reason.
+chat_error_pct is the share of in-app support chats that fail to start. changes is the change log (app releases,
+network work and alarms, billing changes, IT incidents); ticket_samples are real customer messages.""",
     runbook_dir=Path(__file__).parent / "runbooks",
 )

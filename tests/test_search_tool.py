@@ -89,8 +89,8 @@ def test_index_rebuilds_when_runbooks_change(tmp_path):
 
 def test_rate_limit_is_retried_not_fatal(monkeypatch):
     from cohere.errors import TooManyRequestsError
-    from agentic_telecom.tools import search
-    monkeypatch.setattr(search.time, "sleep", lambda s: None)   # don't actually wait in tests
+    from agentic_telecom import llm   # retry lives in llm.py, shared by search and the agent
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)   # don't actually wait in tests
     calls = []
 
     def flaky():
@@ -99,12 +99,12 @@ def test_rate_limit_is_retried_not_fatal(monkeypatch):
             raise TooManyRequestsError(body={"message": "limited to 10 API calls / minute"})
         return "ok"
 
-    assert search.with_retry(flaky) == "ok" and len(calls) == 3
+    assert llm.with_retry(flaky) == "ok" and len(calls) == 3
 
     def always_limited():
         raise TooManyRequestsError(body={})
     with pytest.raises(TooManyRequestsError):
-        search.with_retry(always_limited)
+        llm.with_retry(always_limited)
 
 
 # ---- live tests: real Cohere calls (fractions of a cent). Run with: pytest -m live ----

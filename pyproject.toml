@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "cohere>=5.15",          # Embed, Rerank (and later Command A)
     "qdrant-client>=1.12",   # vector search; local mode needs no server
+    "langgraph>=1.0",        # runs the agent loop; enables the human-approval pause
 ]
 
 [project.optional-dependencies]

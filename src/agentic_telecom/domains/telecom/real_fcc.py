@@ -34,6 +34,12 @@ WINDOW_DAYS = 14
 SPIKE = 1.8   # a day counts as a spike when it is this many times the window's median day
 
 
+NOTES = """complaints_daily: real complaints about US wireless service filed with the FCC, counted per day and issue.
+category: 'network' (service availability: calls, data, coverage), 'billing', or 'other' (robocalls, equipment, porting...).
+issue is the FCC's own issue name. There are no regions, app metrics or change log: answer for the whole country.
+Weekends are normally quieter than weekdays."""
+
+
 def category(issue: str) -> str:
     """Map an FCC issue name onto our complaint categories."""
     if issue.startswith("Availability"):

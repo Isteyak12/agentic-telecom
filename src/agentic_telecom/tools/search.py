@@ -16,7 +16,6 @@ The embedder and reranker are passed in, so tests use free fakes and never call 
 import hashlib
 import json
 import re
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -25,6 +24,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from ..config import settings
+from ..llm import client as cohere_client, with_retry
 
 COLLECTION = "runbooks"
 
@@ -55,22 +55,6 @@ class Embedder(Protocol):
 
 class Reranker(Protocol):
     def rerank(self, query: str, documents: list[str], top_n: int) -> list[tuple[int, float]]: ...
-
-
-RETRIES = 4
-WAIT_S = 7.0   # trial keys allow 10 calls/minute, so one call frees up about every 6 seconds
-
-
-def with_retry(call, *args, **kwargs):
-    """Call Cohere; if it says 'too many requests' (HTTP 429), wait and try again instead of failing."""
-    from cohere.errors import TooManyRequestsError
-    for attempt in range(RETRIES + 1):
-        try:
-            return call(*args, **kwargs)
-        except TooManyRequestsError:
-            if attempt == RETRIES:
-                raise
-            time.sleep(WAIT_S * (attempt + 1))   # wait a little longer each time
 
 
 class CohereEmbedder:
@@ -159,7 +143,6 @@ class RunbookIndex:
 
 def cohere_index(pack) -> RunbookIndex:
     """The real index for a domain pack, using Cohere and saved under data/index/<domain>/."""
-    import cohere
-    client = cohere.ClientV2(api_key=settings.cohere_api_key)
+    client = cohere_client()
     return RunbookIndex(load_passages(pack.runbook_dir), CohereEmbedder(client), CohereReranker(client),
                         settings.data_dir / "index" / pack.name)

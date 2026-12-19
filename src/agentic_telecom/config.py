@@ -30,9 +30,10 @@ class Settings:
     domain: str = os.getenv("AGENTIC_TELECOM_DOMAIN", "telecom")     # which domain pack to load
     data_dir: Path = Path(os.getenv("AGENTIC_TELECOM_DATA_DIR", ROOT / "data"))
 
-    # Cohere models. Change them in .env, not in code. The chat model stays on the one
-    # v1 was scored with until the eval shows command-a-plus-05-2026 does better.
-    chat_model: str = os.getenv("AGENTIC_TELECOM_CHAT_MODEL", "command-a-03-2025")
+    # Cohere models. Change them in .env, not in code. Chat uses Command A Plus: in the first live
+    # runs command-a-03-2025 (v1's model) failed the Quebec case 4 times; Plus solved it and the real
+    # Verizon case. The eval step compares both on every scenario.
+    chat_model: str = os.getenv("AGENTIC_TELECOM_CHAT_MODEL", "command-a-plus-05-2026")
     embed_model: str = os.getenv("AGENTIC_TELECOM_EMBED_MODEL", "embed-v5.0-fast")
     rerank_model: str = os.getenv("AGENTIC_TELECOM_RERANK_MODEL", "rerank-v5.0-fast")
 

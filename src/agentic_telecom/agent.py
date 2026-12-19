@@ -1,17 +1,22 @@
 """The investigation agent: Cohere Command A calling our tools in a loop, run as a LangGraph graph.
 
-    START -> think -> act -> think -> act -> ... -> (verdict) -> END
-             (LLM)    (tools)
+    START -> think -> act -> think -> act -> ... -> approve -> (approved) summarize -> record -> END
+             (LLM)    (tools)                     (PAUSE:      (LLM, no tools)      (decision log)
+                                                   a human      (rejected) ---------^
+                                                   decides)
 
-- think: the model reads everything so far and either calls tools or submits its verdict.
-- act:   we run the tools it asked for and hand back the results.
+- think:     the model reads everything so far and either calls tools or submits its verdict.
+- act:       we run the tools it asked for and hand back the results.
+- approve:   the run stops and waits for a person (LangGraph interrupt).
+- summarize: after approval only, the model writes the root-cause summary for the record.
+- record:    the decision (approved or rejected, by whom, why) goes into the decision log.
 
 The model never touches data directly; it can only ask for these three tools:
   query_data       read-only SQL (tools/sql.py)
   search_runbooks  Embed -> Qdrant -> Rerank (tools/search.py)
   submit_verdict   its final answer, checked against policy before it is accepted
 
-Nothing is executed here. The verdict is only a proposal; the human-approval step comes next.
+Nothing is executed here. The verdict is only a proposal, and only a person can approve it.
 
 Everything domain-specific (diagnoses, actions, what the tables mean) comes from the domain pack
 and the task, so the same agent runs on generated telecom data and on real FCC complaints.
@@ -19,11 +24,15 @@ and the task, so the same agent runs on generated telecom data and on real FCC c
 import json
 import operator
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Annotated, Callable, TypedDict
 
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 
+from .actions import ActionLog
 from .config import settings
 from .domains.base import DomainPack
 from .llm import with_retry
@@ -49,6 +58,8 @@ class State(TypedDict):
     route: str
     nudged: bool
     verdict: dict | None
+    decision: dict | None   # the human's answer: {"approved": bool, "by": str, "note": str}
+    summary: str            # root-cause summary, written only after approval
 
 
 def system_prompt(pack: DomainPack, task: Task) -> str:
@@ -112,15 +123,40 @@ def cohere_chat(model: str | None = None) -> ChatFn:
     co, model = client(), model or settings.chat_model
 
     def chat(messages, tools):
-        return with_retry(co.chat, model=model, messages=messages, tools=tools, temperature=0.1).message
+        extra = {"tools": tools} if tools else {}   # the summary call uses no tools
+        return with_retry(co.chat, model=model, messages=messages, temperature=0.1, **extra).message
     chat.model = model
     return chat
 
 
+SUMMARY_PROMPT = """The proposed action was approved by {by}{note}. It has not been carried out yet.
+Write the root-cause summary for the incident record, in plain English, under 150 words, with these headings:
+What happened / Root cause / Evidence (numbers you queried) / Approved action / Follow-ups.
+Use only facts from this investigation."""
+
+
 class Agent:
-    def __init__(self, pack: DomainPack, index, chat: ChatFn):
+    """Investigates, then pauses for a human decision.
+
+        start(task)            -> runs until it has a proposal, then waits ("awaiting_approval")
+        decide(run_id, ...)    -> a person approves or rejects; approved runs get a root-cause summary
+        status(run_id)         -> where a run is
+
+    The pause uses a LangGraph interrupt with a checkpointer, so a waiting run is saved and resumed
+    where it stopped. (In memory for now; the app step can swap in a database-backed checkpointer.)
+    """
+
+    def __init__(self, pack: DomainPack, index, chat: ChatFn, log: ActionLog | None = None):
         self.pack, self.index, self.chat = pack, index, chat
         self.tools = tool_specs(pack)
+        self._log, self._tasks = log, {}
+        self.app = self._graph().compile(checkpointer=InMemorySaver())
+
+    @property
+    def log(self) -> ActionLog:
+        if self._log is None:   # created on first decision, so read-only uses (evals) never touch data/actions.db
+            self._log = ActionLog()
+        return self._log
 
     # ---- tools ----
     def _run_tool(self, task: Task, name: str, args: dict) -> tuple[dict, list[str], dict | None]:
@@ -153,7 +189,10 @@ class Agent:
         return {"error": f"unknown tool {name!r}"}, [], None
 
     # ---- graph nodes ----
-    def _think(self, state: State, task: Task) -> dict:
+    def _task(self, config) -> Task:
+        return self._tasks[config["configurable"]["thread_id"]]
+
+    def _think(self, state: State, config) -> dict:
         if state["steps"] >= MAX_STEPS:
             return {"route": "end", "events": [{"type": "gave_up", "text": f"no verdict after {MAX_STEPS} steps"}]}
         new, events = [], []   # messages and events this turn adds
@@ -185,7 +224,8 @@ class Agent:
                 update["route"], update["nudged"] = "think", True
         return {**update, "messages": new, "events": events}
 
-    def _act(self, state: State, task: Task) -> dict:
+    def _act(self, state: State, config) -> dict:
+        task = self._task(config)
         messages, events, tables, verdict = [], [], [], None
         for call in state["messages"][-1]["tool_calls"]:
             name = call["function"]["name"]
@@ -201,31 +241,88 @@ class Agent:
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": [{"type": "document",
                                           "document": {"data": json.loads(json.dumps(result, default=str))}}]})
-        update = {"messages": messages, "events": events, "tables_read": tables, "route": "end" if verdict else "think"}
+        update = {"messages": messages, "events": events, "tables_read": tables, "route": "approve" if verdict else "think"}
         if verdict:
             update["verdict"] = verdict
             update["events"] = events + [{"type": "verdict", **verdict}]
         return update
 
-    def graph(self, task: Task):
+    def _approve(self, state: State) -> dict:
+        # The run stops here and is saved. It continues only when decide() supplies a human's answer.
+        decision = interrupt({"verdict": state["verdict"], "tables_read": sorted(set(state["tables_read"]))})
+        return {"decision": decision, "events": [{"type": "decision", **decision}],
+                "route": "summarize" if decision["approved"] else "record"}
+
+    def _summarize(self, state: State) -> dict:
+        d = state["decision"]
+        ask = SUMMARY_PROMPT.format(by=d["by"], note=f' (note: "{d["note"]}")' if d.get("note") else "")
+        msg = self.chat(state["messages"] + [{"role": "user", "content": ask}], [])   # no tools: just write
+        text = "".join(getattr(c, "text", "") or "" for c in (msg.content or [])).strip()
+        return {"summary": text, "events": [{"type": "summary", "text": text}]}
+
+    def _record(self, state: State, config) -> dict:
+        d, task = state["decision"], self._task(config)
+        self.log.record(config["configurable"]["thread_id"], task.question, state["verdict"],
+                        d["approved"], d["by"], d.get("note", ""), state.get("summary", ""))
+        return {"events": [{"type": "recorded", "approved": d["approved"]}]}
+
+    def _graph(self) -> StateGraph:
         g = StateGraph(State)
-        g.add_node("think", lambda s: self._think(s, task))
-        g.add_node("act", lambda s: self._act(s, task))
+        for name in ("think", "act", "approve", "summarize", "record"):
+            g.add_node(name, getattr(self, f"_{name}"))
         g.add_edge(START, "think")
         g.add_conditional_edges("think", lambda s: s["route"], {"act": "act", "think": "think", "end": END})
-        g.add_conditional_edges("act", lambda s: s["route"], {"think": "think", "end": END})
-        return g.compile()
+        g.add_conditional_edges("act", lambda s: s["route"], {"think": "think", "approve": "approve"})
+        g.add_conditional_edges("approve", lambda s: s["route"], {"summarize": "summarize", "record": "record"})
+        g.add_edge("summarize", "record")
+        g.add_edge("record", END)
+        return g
 
-    def run(self, task: Task) -> dict:
-        start = time.time()
+    # ---- public API ----
+    def _config(self, run_id: str) -> dict:
+        return {"configurable": {"thread_id": run_id}, "recursion_limit": 4 * MAX_STEPS}
+
+    def start(self, task: Task, run_id: str | None = None) -> dict:
+        """Investigate until there is a proposal (or the agent gives up). Nothing is approved here."""
+        run_id = run_id or uuid.uuid4().hex[:12]
+        self._tasks[run_id] = task
         first = {"messages": [{"role": "system", "content": system_prompt(self.pack, task)},
                               {"role": "user", "content": task.question}],
-                 "events": [], "tables_read": [], "steps": 0, "route": "", "nudged": False, "verdict": None}
-        final = self.graph(task).invoke(first, {"recursion_limit": 4 * MAX_STEPS})
-        return {"verdict": final["verdict"], "tables_read": sorted(set(final["tables_read"])),
-                "events": final["events"], "steps": final["steps"],
-                "tool_calls": sum(e["type"] == "tool_call" for e in final["events"]),
-                "seconds": round(time.time() - start, 1)}
+                 "events": [], "tables_read": [], "steps": 0, "route": "", "nudged": False,
+                 "verdict": None, "decision": None, "summary": ""}
+        began = time.time()
+        self.app.invoke(first, self._config(run_id))
+        return {**self.status(run_id), "seconds": round(time.time() - began, 1)}
+
+    def decide(self, run_id: str, approved: bool, by: str, note: str = "") -> dict:
+        """A person's decision on a waiting run. Approved: summary + log. Rejected: log only."""
+        if run_id not in self._tasks:
+            raise KeyError(f"unknown run {run_id!r}")
+        if not by.strip():
+            raise ValueError("a decision needs the name of the person making it")
+        if self.status(run_id)["status"] != "awaiting_approval":
+            raise ValueError(f"run {run_id} is not waiting for a decision")
+        self.app.invoke(Command(resume={"approved": bool(approved), "by": by.strip(), "note": note.strip()}),
+                        self._config(run_id))
+        return self.status(run_id)
+
+    def status(self, run_id: str) -> dict:
+        snap = self.app.get_state(self._config(run_id))
+        s = snap.values
+        if snap.next:
+            status = "awaiting_approval"
+        elif s.get("decision"):
+            status = "approved" if s["decision"]["approved"] else "rejected"
+        else:
+            status = "no_verdict"
+        return {"run_id": run_id, "status": status, "verdict": s.get("verdict"), "decision": s.get("decision"),
+                "summary": s.get("summary", ""), "tables_read": sorted(set(s.get("tables_read", []))),
+                "events": s.get("events", []), "steps": s.get("steps", 0),
+                "tool_calls": sum(e["type"] == "tool_call" for e in s.get("events", []))}
+
+    def run(self, task: Task) -> dict:
+        """Investigate and stop at the proposal: what the eval scores. Same as start()."""
+        return self.start(task)
 
 
 def task_for(case_id: str) -> tuple[Task, str, tuple]:
@@ -264,8 +361,8 @@ if __name__ == "__main__":   # python -m agentic_telecom.agent demo-qc   (or fcc
     task, right, must = task_for(sys.argv[1])
     index = cohere_index(PACK)
     print(f"Q: {task.question}\n")
-    out = Agent(PACK, index, cohere_chat()).run(task)
-    index.close()
+    agent = Agent(PACK, index, cohere_chat())
+    out = agent.start(task)
     for e in out["events"]:
         _print(e)
     v = out["verdict"] or {}
@@ -275,3 +372,12 @@ if __name__ == "__main__":   # python -m agentic_telecom.agent demo-qc   (or fcc
     print(f"runbook:  {v.get('runbook')}")
     print(f"checked:  {out['tables_read']}   must check: {list(must)}   missing: {sorted(set(must) - set(out['tables_read']))}")
     print(f"{out['tool_calls']} tool calls, {out['steps']} model turns, {out['seconds']}s")
+    if out["status"] == "awaiting_approval":
+        answer = input("\nApprove this action? [y/N] ").strip().lower()
+        who = input("Your name: ").strip() or "operator"
+        note = input("Note (optional): ").strip()
+        done = agent.decide(out["run_id"], answer == "y", who, note)
+        print(f"\n{done['status']} by {who}; logged in {agent.log.path}")
+        if done["summary"]:
+            print(f"\n--- root-cause summary ---\n{done['summary']}")
+    index.close()

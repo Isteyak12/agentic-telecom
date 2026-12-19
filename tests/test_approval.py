@@ -1,0 +1,78 @@
+"""Human-approval step: the run pauses at the proposal and only a person's decision moves it on."""
+import pytest
+
+from agentic_telecom.actions import ActionLog
+from agentic_telecom.agent import Agent
+from agentic_telecom.domains.telecom import PACK
+from test_agent import VERDICT, FakeIndex, Script, call, task, text, turn  # noqa: F401  (task is a fixture)
+
+
+def proposing_agent(tmp_path, *after):
+    """An agent whose fake model proposes a verdict, then plays `after` (e.g. the summary)."""
+    script = Script(turn(call("submit_verdict", **VERDICT)), *after)
+    return Agent(PACK, FakeIndex(), script, ActionLog(tmp_path / "actions.db")), script
+
+
+def test_run_pauses_at_the_proposal_and_logs_nothing(task, tmp_path):
+    agent, _ = proposing_agent(tmp_path)
+    out = agent.start(task)
+    assert out["status"] == "awaiting_approval" and out["verdict"]["diagnosis"] == "network_degradation"
+    assert agent.log.all() == []          # no decision, no record
+
+
+def test_approval_writes_summary_and_log(task, tmp_path):
+    agent, script = proposing_agent(tmp_path, text("What happened: dropped calls rose in QC..."))
+    run = agent.start(task)["run_id"]
+    done = agent.decide(run, approved=True, by="Priya", note="crew on site by 14:00")
+    assert done["status"] == "approved" and done["summary"].startswith("What happened")
+    summary_prompt = script.seen[-1][-1]["content"]
+    assert "approved by Priya" in summary_prompt and "crew on site" in summary_prompt
+    [row] = agent.log.all()
+    assert (row["approved"], row["decided_by"], row["action"]) == (1, "Priya", "dispatch_network")
+    assert row["summary"].startswith("What happened") and "3.4%" in row["evidence"]
+
+
+def test_rejection_is_logged_without_a_summary(task, tmp_path):
+    agent, script = proposing_agent(tmp_path)          # no summary turn scripted: a call would fail
+    run = agent.start(task)["run_id"]
+    done = agent.decide(run, approved=False, by="Sam", note="crew already dispatched by NOC")
+    assert done["status"] == "rejected" and done["summary"] == ""
+    [row] = agent.log.all()
+    assert (row["approved"], row["note"]) == (0, "crew already dispatched by NOC")
+    assert len(script.seen) == 1                        # the model was not called again
+
+
+def test_a_run_can_only_be_decided_once(task, tmp_path):
+    agent, _ = proposing_agent(tmp_path)
+    run = agent.start(task)["run_id"]
+    agent.decide(run, approved=False, by="Sam")
+    with pytest.raises(ValueError, match="not waiting"):
+        agent.decide(run, approved=True, by="Sam")
+    assert len(agent.log.all()) == 1
+
+
+def test_decision_needs_a_name_and_a_known_run(task, tmp_path):
+    agent, _ = proposing_agent(tmp_path)
+    run = agent.start(task)["run_id"]
+    with pytest.raises(ValueError, match="name"):
+        agent.decide(run, approved=True, by="  ")
+    with pytest.raises(KeyError):
+        agent.decide("nope", approved=True, by="Sam")
+    assert agent.status(run)["status"] == "awaiting_approval"   # still waiting, nothing logged
+    assert agent.log.all() == []
+
+
+def test_no_verdict_means_nothing_to_approve(task, tmp_path):
+    agent = Agent(PACK, FakeIndex(), Script(text("no idea"), text("still no idea")), ActionLog(tmp_path / "a.db"))
+    out = agent.start(task)
+    assert out["status"] == "no_verdict"
+    with pytest.raises(ValueError, match="not waiting"):
+        agent.decide(out["run_id"], approved=True, by="Sam")
+
+
+def test_two_runs_wait_independently(task, tmp_path):
+    script = Script(turn(call("submit_verdict", **VERDICT)), turn(call("submit_verdict", **VERDICT)))
+    agent = Agent(PACK, FakeIndex(), script, ActionLog(tmp_path / "a.db"))
+    a, b = agent.start(task)["run_id"], agent.start(task)["run_id"]
+    agent.decide(b, approved=False, by="Sam")
+    assert (agent.status(a)["status"], agent.status(b)["status"]) == ("awaiting_approval", "rejected")

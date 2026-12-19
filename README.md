@@ -56,8 +56,8 @@ pytest
 | 1. Data | 2c. 24 eval scenarios (mild, early, red herrings, quiet controls, several incidents at once, French), each with the evidence an analyst must check; a test proves every one is solvable from the data | ✅ Done (2026-12-18) |
 | 1. Data | 2d. Real-data check: 6 windows of real FCC wireless complaints (AT&T and Verizon outages, a T-Mobile price-increase billing spike, 3 quiet controls), each cause publicly documented | ✅ Done (2026-12-18) |
 | 2. Tools | 3a. SQL tool: read-only (SQLite allow-list), row and time limits, readable errors, records which tables were read; works on generated and real data | ✅ Done (2026-12-19) |
-| 2. Tools | 3b. Runbook search: Cohere Embed 5 + Qdrant (local mode) + Rerank 5 | ⏳ Next |
-| 2. Tools | 3c. MCP server exposing the tools | — |
+| 2. Tools | 3b. Runbook search: Cohere Embed 5 + Qdrant (local mode) + Rerank 5, index cached, rate-limit retry; 7/7 live questions (2 in French) find the right runbook | ✅ Done (2026-12-19) |
+| 2. Tools | 3c. MCP server exposing the tools | ⏳ Next |
 | 3. Agent | LangGraph agent on Cohere with a human-approval step and parallel tool calls, then a root-cause summary of the approved incident | — |
 | 4. App | FastAPI + web page with live agent progress, background worker for runs, Docker Compose, hosted demo | — |
 | 5. Evals | Eval report, Langfuse tracing | — |
@@ -75,6 +75,7 @@ src/agentic_telecom/   the package
       real_fcc.py      real-data check on US FCC complaints (download once: python -m ...real_fcc)
   tools/               what the agent can call; plain Python, tested without an LLM
     sql.py             read-only SQL over any SQLite database
+    search.py          runbook search: Embed -> Qdrant -> Rerank
 tests/                 pytest tests
 archive/               earlier working version (telecom v1)
 ```

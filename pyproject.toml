@@ -6,7 +6,10 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 # Dependencies are added step by step, as each part of the project needs them.
-dependencies = []
+dependencies = [
+    "cohere>=5.15",          # Embed, Rerank (and later Command A)
+    "qdrant-client>=1.12",   # vector search; local mode needs no server
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -23,3 +26,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not live'"   # live tests call Cohere and cost money; run them with: pytest -m live
+markers = ["live: calls the real Cohere API"]

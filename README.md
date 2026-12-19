@@ -54,8 +54,8 @@ pytest
 | 1. Data | 2a. Domain pack layout: `DomainPack` contract, telecom pack, runbooks | ✅ Done (2026-12-09) |
 | 1. Data | 2b. Configurable telecom data generator: incidents as settings, red herrings, French messages in Quebec | ✅ Done (2026-12-11) |
 | 1. Data | 2c. 24 eval scenarios (mild, early, red herrings, quiet controls, several incidents at once, French), each with the evidence an analyst must check; a test proves every one is solvable from the data | ✅ Done (2026-12-18) |
-| 1. Data | 2d. Real-data check: FCC wireless complaints around known outages (e.g. AT&T, 2024-02-22) | ⏳ Next |
-| 2. Tools | SQL + search tools, Qdrant index (Cohere Embed 5 + Rerank 5), MCP server | — |
+| 1. Data | 2d. Real-data check: 6 windows of real FCC wireless complaints (AT&T and Verizon outages, a T-Mobile price-increase billing spike, 3 quiet controls), each cause publicly documented | ✅ Done (2026-12-18) |
+| 2. Tools | SQL + search tools, Qdrant index (Cohere Embed 5 + Rerank 5), MCP server | ⏳ Next |
 | 3. Agent | LangGraph agent on Cohere with a human-approval step and parallel tool calls, then a root-cause summary of the approved incident | — |
 | 4. App | FastAPI + web page with live agent progress, background worker for runs, Docker Compose, hosted demo | — |
 | 5. Evals | Eval report, Langfuse tracing | — |
@@ -70,6 +70,7 @@ src/agentic_telecom/   the package
     telecom/           diagnoses, actions, tables, runbooks/ for telecom
       generator.py     builds the data: 14 days x 4 regions, incidents as settings
       scenarios.py     eval scenarios: question + world + right answer + evidence to check
+      real_fcc.py      real-data check on US FCC complaints (download once: python -m ...real_fcc)
 tests/                 pytest tests
 archive/               earlier working version (telecom v1)
 ```

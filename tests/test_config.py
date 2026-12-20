@@ -10,6 +10,13 @@ def test_defaults():
     assert settings.data_dir.name == "data"
 
 
+def test_api_key_is_never_printed():
+    from dataclasses import replace
+    s = replace(settings, cohere_api_key="secret-test-key-123")
+    assert "secret-test-key-123" not in repr(s) and "secret-test-key-123" not in str(s)
+    assert s.live
+
+
 def test_model_names_look_right():
     assert settings.chat_model.startswith("command-")
     assert settings.embed_model.startswith("embed-")

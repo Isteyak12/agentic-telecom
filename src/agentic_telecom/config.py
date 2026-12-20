@@ -4,7 +4,7 @@ Everything else in the project imports `settings` from here instead of reading
 os.environ directly, so there is exactly one place to look when something is misconfigured.
 """
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # the project folder
@@ -26,7 +26,8 @@ _load_dotenv(ROOT / ".env")
 
 @dataclass(frozen=True)
 class Settings:
-    cohere_api_key: str | None = os.getenv("COHERE_API_KEY") or None
+    # repr=False: the key never appears when settings are printed (error messages, test failures, logs)
+    cohere_api_key: str | None = field(default=os.getenv("COHERE_API_KEY") or None, repr=False)
     domain: str = os.getenv("AGENTIC_TELECOM_DOMAIN", "telecom")     # which domain pack to load
     data_dir: Path = Path(os.getenv("AGENTIC_TELECOM_DATA_DIR", ROOT / "data"))
 

@@ -1,8 +1,12 @@
 # Agentic Telecom
 
+[![tests](https://github.com/Isteyak12/agentic-telecom/actions/workflows/tests.yml/badge.svg)](https://github.com/Isteyak12/agentic-telecom/actions/workflows/tests.yml)
+
 An on-call AI analyst for a mobile carrier's support team, built on Cohere. When support contacts spike or drop, it investigates like an analyst would, tells a broken app release apart from a network fault or a billing mistake, and proposes one action for a human to approve.
 
-**Built with:** Cohere Command A (tool use), Embed 5 + Rerank 5 (retrieval), Python, FastAPI, SQLite, Docker.
+**Built with:** Cohere Command A Plus (tool use), Embed 5 + Rerank 5 (retrieval), LangGraph (agent loop + human approval), Qdrant, SQLite, Python. FastAPI and Docker come with the app step.
+
+**Latest eval (v2, 30 cases incl. 6 on real FCC complaint data):** Command A Plus passes **25/30 (83%)**, where a case passes only if the diagnosis, the action *and* the evidence the agent actually queried are right. The usual dashboard shortcut scores 11/30 (36%); Command A (the v1 model) 12/30 (40%). Full breakdown: [evals/REPORT.md](evals/REPORT.md).
 
 ## Working version (v1)
 

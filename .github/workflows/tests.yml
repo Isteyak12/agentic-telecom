@@ -1,0 +1,28 @@
+# Runs the test suite on GitHub's servers. No API key needed: tests use fake models,
+# and tests that call Cohere are marked `live` and skipped by default.
+name: tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 13 * * 1"   # Mondays 13:00 UTC (8:00 in Toronto): catches library updates that break us
+  workflow_dispatch:        # "Run workflow" button on GitHub
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.14"]   # oldest supported and newest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pytest -q

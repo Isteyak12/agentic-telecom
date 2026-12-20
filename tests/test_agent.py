@@ -34,8 +34,9 @@ class Script:
     def __init__(self, *turns):
         self.turns, self.seen = list(turns), []
 
-    def __call__(self, messages, tools):
+    def __call__(self, messages, tools, force=False):
         self.seen.append(list(messages))
+        self.offered = getattr(self, "offered", []) + [([t["function"]["name"] for t in tools], force)]
         return self.turns.pop(0)
 
 
@@ -108,9 +109,20 @@ def test_bad_tool_and_bad_arguments_are_reported(task):
 
 def test_step_limit_stops_a_looping_agent(task, monkeypatch):
     monkeypatch.setattr(agent_mod, "MAX_STEPS", 3)
-    loop = Script(*[turn(call("query_data", sql="SELECT 1"))] * 5)
+    loop = Script(*[turn(call("query_data", sql="SELECT 1"))] * 5)   # even ignores the forced last turn
     out = Agent(PACK, FakeIndex(), loop).run(task)
     assert out["verdict"] is None and out["steps"] == 3 and out["events"][-1]["type"] == "gave_up"
+
+
+def test_last_turn_offers_only_submit_verdict_and_forces_it(task, monkeypatch):
+    # busy-on in the first eval ignored the budget warning and ran out of turns with no answer
+    monkeypatch.setattr(agent_mod, "MAX_STEPS", 4)
+    script = Script(*[turn(call("query_data", sql="SELECT 1"))] * 3, turn(call("submit_verdict", **VERDICT)))
+    out = Agent(PACK, FakeIndex(), script).run(task)
+    assert out["verdict"] and out["steps"] == 4
+    assert script.offered[-1] == (["submit_verdict"], True)          # last turn: one tool, must be called
+    assert all(force is False and len(names) == 3 for names, force in script.offered[:-1])
+    assert "last turn" in script.seen[-1][-1]["content"]
 
 
 def test_budget_warning_before_the_limit(task, monkeypatch):
@@ -127,7 +139,8 @@ def test_budget_warning_before_the_limit(task, monkeypatch):
 
 def test_prompt_is_built_from_the_pack_and_the_database(task):
     p = system_prompt(PACK, task)
-    assert "Today is 2026-11-26" in p
+    assert "Today is Thursday 2026-11-26" in p
+    assert "latest full day is Wednesday 2026-11-25" in p   # busy-on got lost looking for data from "today"
     assert all(d in p for d in PACK.diagnoses) and all(a in p for a in PACK.actions)
     assert "network_daily(region, day, dropped_call_pct" in p   # real schema from the database
     assert "'QC' = Quebec" in p                                 # codes, so it doesn't filter on 'Quebec'

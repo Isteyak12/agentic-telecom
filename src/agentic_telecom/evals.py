@@ -104,7 +104,7 @@ def run(model: str, ids: list[str], make_agent, task_for, log=print) -> dict[str
         except Exception as e:   # keep going; this case is retried on the next run
             row |= {"error": f"{type(e).__name__}: {str(e)[:300]}"}
         row["seconds"] = round(time.time() - started, 1)
-        with (RESULTS / f"{model}.jsonl").open("a", encoding="utf-8") as f:
+        with (RESULTS / f"{model}.jsonl").open("a", encoding="utf-8", newline="\n") as f:   # Unix line endings, like the rest of the repo
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
         mark = "ERROR" if row.get("error") else ("pass" if row["passed"] else "FAIL")
         log(f"[{n}/{len(todo)}] {case_id:16} {mark:5} {row.get('diagnosis')} (right: {right}) "
@@ -200,5 +200,5 @@ if __name__ == "__main__":
         finally:
             index.close()
     EVAL_DIR.mkdir(exist_ok=True)
-    (EVAL_DIR / "REPORT.md").write_text(report(), encoding="utf-8")
+    (EVAL_DIR / "REPORT.md").write_text(report(), encoding="utf-8", newline="\n")
     print(f"report: {EVAL_DIR / 'REPORT.md'}")

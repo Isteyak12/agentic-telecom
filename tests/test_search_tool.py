@@ -107,6 +107,29 @@ def test_rate_limit_is_retried_not_fatal(monkeypatch):
         llm.with_retry(always_limited)
 
 
+def test_dropped_connection_is_retried_but_bad_request_is_not(monkeypatch):
+    import httpx
+    from cohere.errors import BadRequestError
+    from agentic_telecom import llm
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadError("An existing connection was forcibly closed by the remote host")
+        return "ok"
+    assert llm.with_retry(flaky) == "ok" and len(calls) == 2
+
+    def bad():
+        calls.append(1)
+        raise BadRequestError(body={"message": "invalid request"})
+    calls.clear()
+    with pytest.raises(BadRequestError):
+        llm.with_retry(bad)
+    assert len(calls) == 1      # a bad request fails the same way every time: no point retrying
+
+
 # ---- live tests: real Cohere calls (fractions of a cent). Run with: pytest -m live ----
 QUESTIONS = [
     ("Calls keep dropping in Montreal and a backhaul alarm is open. What do we do?", "RB-02"),

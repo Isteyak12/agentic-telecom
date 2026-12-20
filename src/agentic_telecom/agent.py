@@ -26,6 +26,7 @@ import operator
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Annotated, Callable, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -66,8 +67,11 @@ def system_prompt(pack: DomainPack, task: Task) -> str:
     causes = "\n".join(f"- {d}: {desc} Required action: {pack.action_for[d]}." for d, desc in pack.diagnoses.items())
     actions = "\n".join(f"- {a}: {desc}" for a, desc in pack.actions.items())
     codes = ", ".join(f"'{k}' = {v}" for k, v in pack.entities.items())
+    today = date.fromisoformat(task.today)
+    last = today - timedelta(days=1)
     return f"""You are the on-call operations analyst. {pack.description}
-Today is {task.today}. When something moves in the data, you find out why and propose exactly one action.
+Today is {today:%A} {today}. The data covers the days before today: the latest full day is {last:%A} {last}.
+When something moves in the data, you find out why and propose exactly one action.
 A human approves every action; never say an action was carried out.
 
 How to investigate:
@@ -115,15 +119,22 @@ def tool_specs(pack: DomainPack) -> list[dict]:
     ]
 
 
-ChatFn = Callable[[list, list], object]   # (messages, tools) -> Cohere-style assistant message
+ChatFn = Callable[..., object]   # (messages, tools, force=False) -> Cohere-style assistant message
 
 
 def cohere_chat(model: str | None = None) -> ChatFn:
+    from cohere.errors import BadRequestError
     from .llm import client
     co, model = client(), model or settings.chat_model
 
-    def chat(messages, tools):
+    def chat(messages, tools, force=False):
         extra = {"tools": tools} if tools else {}   # the summary call uses no tools
+        if force:   # must call one of the tools offered
+            try:
+                return with_retry(co.chat, model=model, messages=messages, temperature=0.1,
+                                  tool_choice="REQUIRED", **extra).message
+            except BadRequestError:   # a model that doesn't support tool_choice: ask normally
+                pass
         return with_retry(co.chat, model=model, messages=messages, temperature=0.1, **extra).message
     chat.model = model
     return chat
@@ -200,7 +211,15 @@ class Agent:
             new.append({"role": "user", "content": f"Only {WARN_AT} turns left. Decide now: call submit_verdict "
                                                    "with the evidence you already have."})
             events.append({"type": "budget_warning", "text": new[-1]["content"]})
-        msg = self.chat(state["messages"] + new, self.tools)
+        final_turn = state["steps"] == MAX_STEPS - 1
+        if final_turn:   # last chance: only submit_verdict is offered, and it must be called
+            tools = [t for t in self.tools if t["function"]["name"] == "submit_verdict"]
+            new.append({"role": "user", "content": "This is your last turn. Call submit_verdict now with your best "
+                                                   "diagnosis from the evidence you have."})
+            events.append({"type": "final_turn", "text": new[-1]["content"]})
+            msg = self.chat(state["messages"] + new, tools, force=True)
+        else:
+            msg = self.chat(state["messages"] + new, self.tools)
         update = {"steps": state["steps"] + 1}
 
         if msg.tool_calls:

@@ -139,7 +139,10 @@ def report(models: list[str] | None = None) -> str:
         for m in models:
             rs = [results[m][i] for i in ids if i in results[m]]
             cells.append(str(len(rs)) if key is None else pct(sum(r[key] for r in rs), len(rs)))
-        base = [r for r in results[models[0]].values()] if models else []
+        by_case = {}   # the rule doesn't depend on the model: one result per case, from whichever model ran it
+        for m in models:
+            by_case |= {i: r for i, r in results[m].items() if i not in by_case}
+        base = list(by_case.values())
         base_cell = (str(len(base)) if key is None else
                      pct(sum(r["baseline"] == r["right"] for r in base), len(base)) if key in ("passed", "diagnosis_ok") else "-")
         lines.append(f"| {label} | " + " | ".join(cells) + f" | {base_cell} |")

@@ -75,7 +75,8 @@ def test_report_shows_scores_and_failures(tmp_path):
              "missing": [], "diagnosis": "app_regression", "baseline": "healthy", "tool_calls": 7, "seconds": 20,
              "group": "v1 demo"}]
     (evals.RESULTS / "m.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    (evals.RESULTS / "n.jsonl").write_text(json.dumps(rows[0]), encoding="utf-8")   # a second model ran only one case
     md = evals.report()
-    assert "| passed (all three) | 1/2 (50%) |" in md
-    assert "| demo-ab | healthy | ❌ wrong diagnosis: app_regression | ✅ healthy |" in md
+    assert "| passed (all three) | 1/2 (50%) | 1/1 (100%) | 1/2 (50%) |" in md   # the rule is scored on all 2 cases
+    assert "| demo-ab | healthy | ❌ wrong diagnosis: app_regression |  | ✅ healthy |" in md   # model n didn't run it
     assert "| v1 demo | 1/2 (50%) |" in md

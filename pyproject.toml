@@ -10,6 +10,8 @@ dependencies = [
     "cohere>=5.15",          # Embed, Rerank (and later Command A)
     "qdrant-client>=1.12",   # vector search; local mode needs no server
     "langgraph>=1.0",        # runs the agent loop; enables the human-approval pause
+    "fastapi>=0.110",        # web backend
+    "uvicorn>=0.29",         # runs the web backend
 ]
 
 [project.optional-dependencies]
@@ -23,7 +25,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"*" = ["*.md"]   # ship each domain pack's runbooks with the package
+"*" = ["*.md", "*.html", "*.png"]   # ship the runbooks, the web page and its icons with the package
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

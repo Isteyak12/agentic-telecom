@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Telecom</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --ink: #1c1c1a; --ink-2: #5c5c57; --ink-3: #8f8f88;
+  --line: #e4e4df; --accent: #3d5afe; --code: #f1f1ee;
+  --good: #1e7d4f; --warn: #a65f00; --bad: #c0362c;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141413; --surface: #1d1d1b; --ink: #ececea; --ink-2: #a9a9a3; --ink-3: #75756f;
+          --line: #2e2e2b; --accent: #8c9eff; --code: #252523; --good: #5cc48d; --warn: #e3a64a; --bad: #f07a6e; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 18px; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+h3 { font-size: 13px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; margin: 28px 0 8px; }
+.sub { color: var(--ink-2); flex: 1 1 300px; }
+.pill { font: 12px var(--mono); padding: 3px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink-2); background: var(--surface); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+select, input { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+select { flex: 1 1 320px; min-width: 0; }
+.question { margin: 12px 2px 2px; font-size: 17px; }
+.question small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 9px 16px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #111; } }
+button:disabled { opacity: .45; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 9px 12px; }
+.seg button.on { background: var(--code); font-weight: 600; }
+#trace { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.ev { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; animation: in .25s ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } }
+.ev .k { font: 12px var(--mono); color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.ev.plan { color: var(--ink-2); font-style: italic; border-style: dashed; }
+.ev.warn { border-color: var(--warn); color: var(--warn); }
+.ev.err { border-color: var(--bad); color: var(--bad); }
+.ev pre { font: 12.5px/1.45 var(--mono); background: var(--code); border-radius: 6px; padding: 8px 10px; margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; }
+details summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+table { border-collapse: collapse; font: 12px var(--mono); margin-top: 6px; display: block; overflow-x: auto; }
+td, th { padding: 2px 12px 2px 0; text-align: left; white-space: nowrap; }
+th { color: var(--ink-3); font-weight: 400; }
+.verdict { border: 1.5px solid var(--accent); padding: 16px; }
+.verdict h2 { margin: 2px 0 4px; font-size: 19px; }
+.verdict ul { margin: 8px 0; padding-left: 20px; }
+.verdict .meta2 { font-size: 13px; color: var(--ink-2); }
+.decide { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+.decide input { flex: 1 1 160px; min-width: 0; }
+.ok { color: var(--good); } .bad { color: var(--bad); } .muted { color: var(--ink-3); }
+.summary { white-space: pre-wrap; }
+.log td { white-space: normal; vertical-align: top; padding-bottom: 6px; }
+.log { font-size: 12.5px; }
+
+/* ---- charts: categorical slots 1-4 validated on these surfaces (light #ffffff, dark #1d1d1b) ---- */
+:root { --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+        --grid: #e7e7e7; --axis: #c2c2c2; --critical: #dc3c3d; --good-status: #0aac23; --spark: #b5b5ae; }
+@media (prefers-color-scheme: dark) {
+  :root { --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+          --grid: #303030; --axis: #474747; --spark: #5a5a55; }
+}
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+.tile { text-align: left; padding: 12px; border-radius: 12px; min-width: 0; }
+.tile.sel { border: 1.5px solid var(--accent); padding: 11.5px; }
+.tile .top { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.tile .val { font-size: 22px; font-weight: 600; margin-top: 2px; }
+.tile .delta { font-size: 12px; color: var(--ink-2); }
+.tile svg { display: block; width: 100%; height: 28px; margin-top: 6px; }
+.status { font-size: 12px; color: var(--ink); white-space: nowrap; }
+.status i { font-style: normal; margin-right: 3px; }
+.status.alert i { color: var(--critical); } .status.normal i { color: var(--good-status); }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+@media (max-width: 720px) { .charts { grid-template-columns: 1fr; } }
+.chart { position: relative; }
+.chart.wide { grid-column: 1 / -1; }
+.chart h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.chart .subt { font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg:focus { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin: 2px 0 4px; }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; border-radius: 2px; background: var(--c); vertical-align: middle; margin-right: 5px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+       padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.08); white-space: nowrap; z-index: 2; }
+.tip b { display: block; margin-bottom: 2px; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 5px; }
+.changes { font-size: 12.5px; color: var(--ink-2); margin: 8px 2px 0; padding-left: 18px; }
+.mini { margin: 4px 0 2px; }
+.dash-note { font-size: 13px; color: var(--ink-2); margin: 8px 2px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Agentic Telecom</h1>
+    <span class="sub">On-call AI analyst for a mobile carrier. It investigates support spikes, proposes one action, and waits for a person to approve it.</span>
+    <span class="pill" id="model">…</span>
+  </header>
+
+  <div class="panel">
+    <div class="pick">
+      <select id="case" aria-label="Incident"></select>
+      <div class="seg" role="group" aria-label="Mode">
+        <button id="m-replay" class="on" title="Play back a recorded run: free, instant, no API key">Replay</button>
+        <button id="m-live" title="Run the agent on Cohere now">Live</button>
+      </div>
+      <button class="primary" id="go">Investigate</button>
+    </div>
+    <div class="question" id="question"></div>
+  </div>
+
+  <h3>Dashboard: what on-call sees before asking the agent</h3>
+  <div class="tiles" id="tiles"></div>
+  <div class="dash-note" id="dash-note"></div>
+  <div class="charts" id="charts"></div>
+
+  <h3>Agent investigation</h3>
+  <div id="trace"><div class="ev plan">Pick an incident and click Investigate.</div></div>
+
+  <h3>Decision log</h3>
+  <div class="panel"><table class="log" id="log"></table></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const LABEL = {
+  app_regression: "App regression", network_degradation: "Network degradation", billing_error: "Billing error",
+  healthy: "Healthy", rollback_release: "Roll back the app release", dispatch_network: "Dispatch network operations",
+  fix_billing: "Fix billing and credit customers", no_action: "No action: close the alert",
+};
+let cases = [], mode = "replay", info = {}, current = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+
+function setMode(m) {
+  mode = m;
+  $("m-replay").classList.toggle("on", m === "replay");
+  $("m-live").classList.toggle("on", m === "live");
+  updateQuestion();
+}
+
+function updateQuestion() {
+  const c = cases.find((x) => x.id === $("case").value);
+  if (!c) return;
+  const where = c.region ? `Region ${c.region}` : "US national data (real FCC complaints)";
+  const note = mode === "replay" && !c.recorded ? " · no recording for this one: use Live" : "";
+  $("question").innerHTML = `“${esc(c.question)}”<small>${esc(where)} · ${esc(c.group)}${note}</small>`;
+  $("go").disabled = mode === "replay" && !c.recorded;
+}
+
+function rowsTable(rows) {
+  if (!rows || !rows.length) return "<div class='muted'>0 rows</div>";
+  const cols = Object.keys(rows[0]);
+  return `<table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>` +
+    rows.slice(0, 40).map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join("")}</tr>`).join("") +
+    (rows.length > 40 ? `<tr><td class="muted">… ${rows.length - 40} more</td></tr>` : "") + "</table>";
+}
+
+function add(html, cls = "") {
+  const div = document.createElement("div");
+  div.className = "ev " + cls;
+  div.innerHTML = html;
+  $("trace").appendChild(div);
+  div.scrollIntoView({block: "nearest", behavior: "smooth"});
+  return div;
+}
+
+function render(e) {
+  if (e.type === "plan") return add(esc(e.text), "plan");
+  if (e.type === "tool_call") {
+    if (e.name === "query_data") return add(`<div class="k">query data</div><pre>${esc(e.args.sql)}</pre>`);
+    if (e.name === "search_runbooks") return add(`<div class="k">search runbooks</div>${esc(e.args.query)}`);
+    if (e.name === "submit_verdict") return null;
+    return add(`<div class="k">${esc(e.name)}</div>`);
+  }
+  if (e.type === "tool_result") {
+    const r = e.result || {};
+    if (r.error) return add(`<div class="k">tool said</div>${esc(r.error)}`, "err");
+    if (r.rows) return add(`${miniChart(r.rows)}<details><summary>${r.rows.length} rows${r.note ? " · " + esc(r.note) : ""}</summary>${rowsTable(r.rows)}</details>`);
+    if (r.results) return add(`<details><summary>${r.results.length} runbook passages: ` +
+      r.results.map((x) => esc(`${x.runbook} ${x.section}`)).join(", ") + `</summary>` +
+      r.results.map((x) => `<p><b>${esc(x.runbook)} · ${esc(x.section)}</b> <span class="muted">(${esc(x.score)})</span><br>${esc(x.text)}</p>`).join("") + `</details>`);
+    return null;
+  }
+  if (e.type === "budget_warning" || e.type === "final_turn") return add(esc(e.text), "warn");
+  if (e.type === "gave_up" || e.type === "error") return add(esc(e.text), "err");
+  if (e.type === "answer") return add(esc(e.text), "plan");
+  if (e.type === "verdict") return verdictCard(e);
+  return null;
+}
+
+function verdictCard(v) {
+  const card = add(`<div class="k">proposal · waiting for a person</div>
+    <h2>${esc(LABEL[v.diagnosis] || v.diagnosis)} → ${esc(LABEL[v.action] || v.action)}</h2>
+    <ul>${(v.evidence || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <div class="meta2">Runbook: ${esc(v.runbook)}${v.region ? " · Region: " + esc(v.region) : ""}</div>
+    <div class="decide" id="decide">
+      <input id="by" placeholder="Your name" maxlength="60">
+      <input id="note" placeholder="Note (optional)" maxlength="200">
+      <button class="primary" id="approve" disabled>Approve</button>
+      <button id="reject" disabled>Reject</button>
+    </div>`, "verdict");
+  return card;
+}
+
+function enableDecision(run) {
+  const by = $("by"), ok = $("approve"), no = $("reject");
+  if (!by) return;
+  const check = () => { ok.disabled = no.disabled = !by.value.trim(); };
+  by.addEventListener("input", check);
+  by.value = localStorage.getItem("operator") || "";
+  check();
+  const decide = async (approved) => {
+    ok.disabled = no.disabled = true;
+    localStorage.setItem("operator", by.value.trim());
+    try {
+      if (approved && run.mode === "live") add("Writing the root-cause summary…", "plan");
+      const done = await api(`/api/runs/${run.id}/decision`, {approved, by: by.value, note: $("note").value});
+      $("decide").innerHTML = `<b class="${approved ? "ok" : "bad"}">${approved ? "Approved" : "Rejected"}</b>
+        <span class="muted">by ${esc(by.value)} · logged</span>`;
+      if (done.summary) add(`<div class="k">root-cause summary</div><div class="summary">${esc(done.summary)}</div>`);
+      loadLog();
+    } catch (err) { add(esc(err.message), "err"); }
+  };
+  ok.onclick = () => decide(true);
+  no.onclick = () => decide(false);
+}
+
+async function go() {
+  $("trace").innerHTML = "";
+  $("go").disabled = true;
+  try {
+    const run = await api("/api/runs", {case_id: $("case").value, mode});
+    current = run;
+    add(`<div class="k">${esc(run.mode)} run</div>Investigating…`, "plan");
+    const es = new EventSource(`/api/runs/${run.id}/events`);
+    es.onmessage = (m) => render(JSON.parse(m.data));
+    es.addEventListener("status", (m) => {
+      es.close();
+      const s = JSON.parse(m.data);
+      add(`<span class="meta">${esc(s.status.replace("_", " "))} · ${s.events} steps · ${s.seconds}s</span>`, "plan");
+      if (s.status === "awaiting_approval") enableDecision(s);
+      $("go").disabled = false;
+    });
+    es.onerror = () => { es.close(); $("go").disabled = false; };
+  } catch (err) {
+    add(esc(err.message), "err");
+    $("go").disabled = false;
+  }
+}
+
+/* ===================== charts (hand-written SVG) ===================== */
+const REGION = {ON: "Ontario", QC: "Quebec", BC: "British Columbia", AB: "Alberta", US: "United States"};
+const REASON_COLOR = {network: "var(--series-1)", billing: "var(--series-2)", app: "var(--series-3)", other: "var(--series-4)"};
+const fmtDay = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-CA", {month: "short", day: "numeric"});
+const fmtInt = (v) => Math.round(v).toLocaleString("en-CA");
+
+function niceTicks(lo, hi, n = 4) {
+  const span = hi - lo || Math.abs(hi) || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw);
+  const ticks = [];
+  for (let v = Math.floor(lo / step) * step; v < hi + step * 0.999; v += step) ticks.push(+v.toFixed(10));
+  return ticks;
+}
+
+// One y-scale per chart, always (two measures = two charts). Lines 2px, end dots r=4 with a surface ring,
+// threshold as a dashed reference line with its name and number, hover crosshair + tooltip, table view.
+function lineChart(host, {title, sub, days, series, ref, marks = [], fmt = fmtInt, zero = true, height = 180}) {
+  // drawn at the box's real width, so text stays the same size in narrow and wide charts
+  const W = Math.max(300, Math.round((host.clientWidth || 508) - 28)), H = height, multi = series.length > 1;
+  const m = {l: 46, r: 64, t: 14, b: 26}, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const vals = series.flatMap((s) => s.values).concat(ref ? [ref.value] : []);
+  const ticks = niceTicks(zero ? 0 : Math.min(...vals), Math.max(...vals));
+  const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const x = (i) => m.l + pw * (days.length > 1 ? i / (days.length - 1) : 0.5);
+  const y = (v) => m.t + ph * (1 - (v - lo) / (hi - lo || 1));
+  const n = days.length, every = Math.ceil(n / 5);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${esc(title)}. Use arrow keys to read values.">`;
+  for (const t of ticks) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/>
+    <text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--ink-2)" style="font-variant-numeric:tabular-nums">${esc(fmt(t))}</text>`;
+  svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(lo)}" y2="${y(lo)}" stroke="var(--axis)" stroke-width="1"/>`;
+  days.forEach((d, i) => { if ((n - 1 - i) % every === 0) svg += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--ink-2)">${esc(fmtDay(d))}</text>`; });
+  if (ref) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(ref.value)}" y2="${y(ref.value)}" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="${W - m.r}" y="${y(ref.value) - 5}" text-anchor="end" font-size="11" fill="var(--ink-2)">${esc(ref.label)}</text>`;
+  for (const mk of marks) svg += `<path d="M${x(mk.i)} ${y(lo) + 1} l-4 6 h8 z" fill="var(--ink-3)"><title>${esc(fmtDay(days[mk.i]) + ": " + mk.label)}</title></path>`;
+  for (const s of series) svg += `<polyline points="${s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  // end dots + direct labels; labels are skipped when ends sit too close (the legend + tooltip carry identity then)
+  const ends = series.map((s) => ({s, yy: y(s.values[n - 1])})).sort((a, b) => a.yy - b.yy);
+  const apart = ends.every((e, i) => i === 0 || e.yy - ends[i - 1].yy >= 13);
+  for (const {s, yy} of ends) {
+    svg += `<circle cx="${x(n - 1)}" cy="${yy}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="2"/>`;
+    if (apart) svg += `<text x="${x(n - 1) + 8}" y="${yy + 4}" font-size="11" fill="var(--ink)">${esc(multi ? s.name : fmt(s.values[n - 1]))}</text>`;
+  }
+  svg += `<g class="hover" visibility="hidden"><line class="cross" y1="${m.t}" y2="${y(lo)}" stroke="var(--ink-3)" stroke-width="1"/>
+    ${series.map((s) => `<circle class="hd" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="2"/>`).join("")}</g>
+    <rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+
+  const legend = multi ? `<div class="legend">${series.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join("")}</div>` : "";
+  const table = `<details><summary>Show table</summary><table><tr><th>day</th>${series.map((s) => `<th>${esc(s.name)}</th>`).join("")}${ref ? `<th>${esc(ref.label)}</th>` : ""}</tr>` +
+    days.map((d, i) => `<tr><td>${esc(d)}</td>${series.map((s) => `<td>${esc(fmt(s.values[i]))}</td>`).join("")}${ref ? `<td>${esc(fmt(ref.value))}</td>` : ""}</tr>`).join("") + "</table></details>";
+  host.innerHTML = `${title ? `<h4>${esc(title)}</h4>` : ""}${sub ? `<div class="subt">${esc(sub)}</div>` : ""}${legend}${svg}<div class="tip" hidden></div>${table}`;
+
+  const el = host.querySelector("svg"), tip = host.querySelector(".tip"), g = el.querySelector(".hover");
+  const show = (i) => {
+    i = Math.max(0, Math.min(n - 1, i));
+    g.setAttribute("visibility", "visible");
+    const cross = g.querySelector(".cross");
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+    g.querySelectorAll(".hd").forEach((c, k) => { c.setAttribute("cx", x(i)); c.setAttribute("cy", y(series[k].values[i])); });
+    const mk = marks.filter((mm) => mm.i === i).map((mm) => `<div class="muted">▲ ${esc(mm.label)}</div>`).join("");
+    tip.innerHTML = `<b>${esc(fmtDay(days[i]))}</b>` + series.map((s) => `<div><span class="sw" style="--c:${s.color}"></span>${esc(s.name)}: ${esc(fmt(s.values[i]))}</div>`).join("") +
+      (ref ? `<div class="muted">${esc(ref.label)}</div>` : "") + mk;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect(), k = r.width / W, left = x(i) * k + el.offsetLeft;
+    tip.style.top = (el.offsetTop + 8) + "px";
+    tip.style.left = (left + tip.offsetWidth + 16 > host.clientWidth ? left - tip.offsetWidth - 10 : left + 10) + "px";
+    el.dataset.i = i;
+  };
+  const hide = () => { g.setAttribute("visibility", "hidden"); tip.hidden = true; };
+  el.addEventListener("pointermove", (e) => {
+    const r = el.getBoundingClientRect(), px = (e.clientX - r.left) * (W / r.width);
+    show(Math.round((px - m.l) / pw * (n - 1)));
+  });
+  el.addEventListener("pointerleave", hide);
+  el.addEventListener("blur", hide);
+  el.addEventListener("focus", () => show(n - 1));
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); show(+(el.dataset.i ?? n - 1) + (e.key === "ArrowRight" ? 1 : -1)); }
+  });
+}
+
+function sparkline(values) {
+  const W = 120, H = 28, lo = Math.min(...values), hi = Math.max(...values);
+  const x = (i) => 2 + (W - 6) * i / (values.length - 1), y = (v) => 3 + (H - 6) * (1 - (v - lo) / (hi - lo || 1));
+  const last = values.length - 1;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}"
+    fill="none" stroke="var(--spark)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <circle cx="${x(last)}" cy="${y(values[last])}" r="3" fill="var(--accent)"/></svg>`;
+}
+
+/* ===================== dashboard ===================== */
+let dash = null, selRegion = null;
+
+async function loadDashboard() {
+  const c = cases.find((x) => x.id === $("case").value);
+  if (!c) return;
+  $("charts").style.opacity = .5;   // keep the old render while loading: no layout jump
+  dash = await api(`/api/cases/${encodeURIComponent(c.id)}/dashboard`);
+  selRegion = dash.regions.some((r) => r.id === c.region) ? c.region : dash.regions[0].id;
+  renderDashboard();
+  $("charts").style.opacity = 1;
+}
+
+function total(r) { return dash.days.map((_, i) => Object.values(r.reasons).reduce((a, v) => a + v[i], 0)); }
+
+function renderDashboard() {
+  $("tiles").style.gridTemplateColumns = dash.regions.length === 1 ? "minmax(0, 260px)" : "";
+  $("tiles").innerHTML = dash.regions.map((r) => {
+    const pct = `${r.change >= 0 ? "+" : "−"}${Math.abs(r.change * 100).toFixed(0)}%`;
+    return `<button class="tile panel ${r.id === selRegion ? "sel" : ""}" data-r="${esc(r.id)}" aria-pressed="${r.id === selRegion}">
+      <div class="top"><span>${esc(REGION[r.id] || r.id)}</span>
+        <span class="status ${r.alert ? "alert" : "normal"}"><i>${r.alert ? "▲" : "●"}</i>${r.alert ? "Alert" : "Normal"}</span></div>
+      <div class="val">${esc(fmtInt(r.last))}</div>
+      <div class="delta">${dash.kind === "fcc" ? "complaints" : "contacts"} on the last day · ${pct} (last 2 days vs. 7 before)</div>
+      ${sparkline(total(r))}</button>`;
+  }).join("");
+  $("tiles").querySelectorAll(".tile").forEach((b) => b.onclick = () => { selRegion = b.dataset.r; renderDashboard(); });
+
+  const r = dash.regions.find((x) => x.id === selRegion);
+  const verdict = r.alert ? "Alert: a jump like this usually gets blamed on the latest app release." : "Normal: nothing to do.";
+  $("dash-note").innerHTML = `<b>Dashboard rule for ${esc(REGION[r.id] || r.id)}:</b> ${esc(verdict)} The agent below checks whether that is actually true.`;
+
+  const marks = r.changes.map((ch) => ({i: dash.days.indexOf(ch.day), label: `${ch.system}: ${ch.change}`})).filter((mk) => mk.i >= 0);
+  const reasons = Object.entries(r.reasons).map(([name, values]) => ({name, values, color: REASON_COLOR[name]}));
+  const box = (cls = "") => { const d = document.createElement("div"); d.className = `chart panel ${cls}`; $("charts").appendChild(d); return d; };
+  $("charts").innerHTML = "";
+  lineChart(box("wide"), {title: dash.kind === "fcc" ? "Complaints per day, by category" : "Support contacts per day, by reason",
+    sub: dash.kind === "fcc" ? "Real FCC wireless complaints, national" : "▲ on the axis = change log entry (hover for details)",
+    days: dash.days, series: reasons, marks, height: 200});
+  if (dash.kind === "telecom") {
+    const M = r.metrics;
+    lineChart(box(), {title: "Dropped calls", sub: "Share of calls dropped, daily", days: dash.days, marks,
+      series: [{name: "dropped calls", values: M.dropped_call_pct.values, color: "var(--series-1)"}],
+      ref: {value: M.dropped_call_pct.limit, label: M.dropped_call_pct.limit_label}, fmt: (v) => v.toFixed(1) + "%"});
+    lineChart(box(), {title: "In-app chat errors", sub: "Support chats that fail to start, daily", days: dash.days, marks,
+      series: [{name: "chat errors", values: M.chat_error_pct.values, color: "var(--series-1)"}],
+      ref: {value: M.chat_error_pct.limit, label: M.chat_error_pct.limit_label}, fmt: (v) => v.toFixed(0) + "%"});
+    lineChart(box(), {title: "Average bill", sub: "Per invoice, daily", days: dash.days, marks, zero: false,
+      series: [{name: "average bill", values: M.avg_bill.values, color: "var(--series-1)"}],
+      ref: {value: M.avg_bill.limit, label: M.avg_bill.limit_label}, fmt: (v) => "$" + v.toFixed(0)});
+    const log = box();
+    log.innerHTML = `<h4>Change log</h4><div class="subt">${esc(REGION[r.id])}, last 14 days</div>` + (r.changes.length
+      ? `<ul class="changes">${r.changes.map((ch) => `<li><b>${esc(fmtDay(ch.day))}</b> · ${esc(ch.system)} · ${esc(ch.change)}<br><span class="muted">${esc(ch.notes)}</span></li>`).join("")}</ul>`
+      : `<p class="muted">No changes.</p>`);
+  }
+}
+
+/* A query that returns a daily series gets a small chart next to its rows: what the agent saw. */
+function miniChart(rows) {
+  if (!rows || rows.length < 4) return "";
+  const cols = Object.keys(rows[0]);
+  const dayCol = cols.find((c) => rows.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(String(r[c]))));
+  const numCol = cols.find((c) => c !== dayCol && rows.every((r) => typeof r[c] === "number"));
+  const other = cols.find((c) => c !== dayCol && rows.some((r) => typeof r[c] === "string"));
+  if (!dayCol || !numCol || (other && new Set(rows.map((r) => r[other])).size > 1)) return "";
+  const sorted = [...rows].sort((a, b) => String(a[dayCol]).localeCompare(String(b[dayCol])));
+  if (new Set(sorted.map((r) => r[dayCol])).size !== sorted.length) return "";
+  const id = "m" + Math.random().toString(36).slice(2);
+  setTimeout(() => {
+    const host = document.getElementById(id);
+    if (host) lineChart(host, {title: numCol, days: sorted.map((r) => r[dayCol]), height: 130,
+      series: [{name: numCol, values: sorted.map((r) => r[numCol]), color: "var(--series-1)"}],
+      fmt: (v) => Math.abs(v) < 10 ? (+v.toFixed(2)).toString() : fmtInt(v), zero: false});
+  });
+  return `<div class="chart mini" id="${id}"></div>`;
+}
+
+async function loadLog() {
+  const rows = await api("/api/decisions");
+  $("log").innerHTML = rows.length ? "<tr><th>when (UTC)</th><th>decision</th><th>proposal</th><th>by</th><th>note</th></tr>" +
+    rows.map((r) => `<tr><td>${esc(r.decided_at)}</td><td class="${r.approved ? "ok" : "bad"}">${r.approved ? "approved" : "rejected"}</td>
+      <td>${esc(LABEL[r.diagnosis] || r.diagnosis)} → ${esc(LABEL[r.action] || r.action)}${r.region ? " (" + esc(r.region) + ")" : ""}</td>
+      <td>${esc(r.decided_by)}</td><td>${esc(r.note)}</td></tr>`).join("")
+    : "<tr><td class='muted'>No decisions yet.</td></tr>";
+}
+
+(async () => {
+  info = await api("/api/info");
+  $("model").textContent = info.live ? `${info.model} · live available` : `${info.model} · replay only`;
+  $("m-live").disabled = !info.live;
+  cases = await api("/api/cases");
+  const groups = [...new Set(cases.map((c) => c.group))];
+  $("case").innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">` +
+    cases.filter((c) => c.group === g).map((c) => `<option value="${esc(c.id)}">${esc(c.id)}: ${esc(c.question)}</option>`).join("") +
+    "</optgroup>").join("");
+  // shareable links: ?case=<id> selects an incident, &play=1 starts its replay
+  const params = new URLSearchParams(location.search);
+  if (cases.some((c) => c.id === params.get("case"))) $("case").value = params.get("case");
+  $("case").onchange = () => {
+    history.replaceState(null, "", "?case=" + encodeURIComponent($("case").value));
+    updateQuestion(); loadDashboard();
+  };
+  let resizeTimer;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => dash && renderDashboard(), 150); });
+  $("m-replay").onclick = () => setMode("replay");
+  $("m-live").onclick = () => setMode("live");
+  $("go").onclick = go;
+  updateQuestion();
+  loadDashboard();
+  loadLog();
+  if (params.get("play") === "1" && !$("go").disabled) go();
+})();
+</script>
+</body>
+</html>

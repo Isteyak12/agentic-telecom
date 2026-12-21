@@ -301,8 +301,9 @@ class Agent:
     def _config(self, run_id: str) -> dict:
         return {"configurable": {"thread_id": run_id}, "recursion_limit": 4 * MAX_STEPS}
 
-    def start(self, task: Task, run_id: str | None = None) -> dict:
-        """Investigate until there is a proposal (or the agent gives up). Nothing is approved here."""
+    def start(self, task: Task, run_id: str | None = None, on_event: Callable[[dict], None] | None = None) -> dict:
+        """Investigate until there is a proposal (or the agent gives up). Nothing is approved here.
+        on_event is called with each event as it happens (the web page shows them live)."""
         run_id = run_id or uuid.uuid4().hex[:12]
         self._tasks[run_id] = task
         first = {"messages": [{"role": "system", "content": system_prompt(self.pack, task)},
@@ -310,7 +311,12 @@ class Agent:
                  "events": [], "tables_read": [], "steps": 0, "route": "", "nudged": False,
                  "verdict": None, "decision": None, "summary": ""}
         began = time.time()
-        self.app.invoke(first, self._config(run_id))
+        # stream_mode="updates": one item per finished node, so events arrive step by step
+        for update in self.app.stream(first, self._config(run_id), stream_mode="updates"):
+            for node, values in update.items():
+                if on_event and node != "__interrupt__":
+                    for event in (values or {}).get("events", []):
+                        on_event(event)
         return {**self.status(run_id), "seconds": round(time.time() - began, 1)}
 
     def decide(self, run_id: str, approved: bool, by: str, note: str = "") -> dict:

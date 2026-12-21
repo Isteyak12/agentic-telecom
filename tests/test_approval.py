@@ -70,6 +70,15 @@ def test_no_verdict_means_nothing_to_approve(task, tmp_path):
         agent.decide(out["run_id"], approved=True, by="Sam")
 
 
+def test_events_are_reported_as_they_happen(task, tmp_path):
+    seen = []
+    agent = Agent(PACK, FakeIndex(), Script(turn(call("query_data", sql="SELECT 1"), plan="look first"),
+                                            turn(call("submit_verdict", **VERDICT))), ActionLog(tmp_path / "a.db"))
+    out = agent.start(task, on_event=seen.append)
+    assert [e["type"] for e in seen] == [e["type"] for e in out["events"]]   # same events, delivered live
+    assert seen[0] == {"type": "plan", "text": "look first"}
+
+
 def test_two_runs_wait_independently(task, tmp_path):
     script = Script(turn(call("submit_verdict", **VERDICT)), turn(call("submit_verdict", **VERDICT)))
     agent = Agent(PACK, FakeIndex(), script, ActionLog(tmp_path / "a.db"))

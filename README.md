@@ -4,7 +4,7 @@
 
 An on-call AI analyst for a mobile carrier's support team, built on Cohere. When support contacts spike or drop, it investigates like an analyst would, tells a broken app release apart from a network fault or a billing mistake, and proposes one action for a human to approve.
 
-**Built with:** Cohere Command A Plus (tool use), Embed 5 + Rerank 5 (retrieval), LangGraph (agent loop + human approval), Qdrant, SQLite, Python. FastAPI and Docker come with the app step.
+**Built with:** Cohere Command A Plus (tool use), Embed 5 + Rerank 5 (retrieval), LangGraph (agent loop + human approval), Qdrant, SQLite, FastAPI (live progress over server-sent events), Docker Compose, Python.
 
 **Latest eval (v2, 30 cases incl. 6 on real FCC complaint data):** Command A Plus passes **25/30 (83%)**, where a case passes only if the diagnosis, the action *and* the evidence the agent actually queried are right. The usual dashboard shortcut scores 11/30 (36%); Command A (the v1 model) 12/30 (40%). Full breakdown: [evals/REPORT.md](evals/REPORT.md).
 
@@ -49,6 +49,18 @@ cp .env.example .env          # add COHERE_API_KEY
 pytest
 ```
 
+## Run the app
+
+With Docker (no Python setup needed):
+
+```bash
+docker compose up --build     # then open http://127.0.0.1:8001
+```
+
+Without Docker, after Setup: `python -m agentic_telecom.web` (opens on http://127.0.0.1:8000).
+
+The page shows the dashboard an on-call person would see, then the agent's investigation step by step, then its proposal with Approve / Reject. **Replay** plays back a recorded eval run and needs no API key. **Live** runs the agent against Cohere and needs `COHERE_API_KEY` in `.env` (the key is passed to the container at runtime and is never baked into the image). Approvals are kept in a Docker volume, so they survive restarts.
+
 ## Progress
 
 | Step | Piece | Status |
@@ -62,11 +74,13 @@ pytest
 | 2. Tools | 3a. SQL tool: read-only (SQLite allow-list), row and time limits, readable errors, records which tables were read; works on generated and real data | ✅ Done (2026-12-19) |
 | 2. Tools | 3b. Runbook search: Cohere Embed 5 + Qdrant (local mode) + Rerank 5, index cached, rate-limit retry; 7/7 live questions (2 in French) find the right runbook | ✅ Done (2026-12-19) |
 | 2. Tools | 3c. MCP server exposing the tools | Later (after the agent) |
-| 3. Agent | 4a. Investigation loop (LangGraph, Command A Plus): policy guard on the verdict, empty results not counted as evidence, budget warning before the step limit. First live runs: Quebec demo ✅, real Verizon outage ✅ (command-a-03-2025 failed Quebec 4 times) | ✅ Done (2026-12-19) |
+| 3. Agent | 4a. Investigation loop (LangGraph, Command A Plus): policy guard on the verdict, empty results not counted as evidence, budget warning before the step limit. First live runs: Quebec demo ✅, real Verizon outage ✅ (model comparison: see 4c) | ✅ Done (2026-12-19) |
 | 3. Agent | 4b. Human approval: the run pauses at the proposal (LangGraph interrupt + checkpointer); approve or reject with name and note; approved runs get a root-cause summary; every decision goes to a separate decision log the agent cannot write to | ✅ Done (2026-12-19) |
-| 3. Agent | 4c. Eval runner: all scenarios + real cases, both models, score report | ⏳ Next |
-| 4. App | FastAPI + web page with live agent progress, background worker for runs, Docker Compose, hosted demo | — |
-| 5. Evals | Eval report, Langfuse tracing | — |
+| 3. Agent | 4c. Eval runner: all 30 cases, both models, scored on diagnosis + action + evidence, vs. the dashboard rule ([report](evals/REPORT.md)); CI runs the tests on every push and weekly | ✅ Done (2026-12-20) |
+| 4. App | FastAPI + web page: dashboard with charts, live agent trace, approve/reject, decision log; background worker for runs; replay mode from recorded evals | ✅ Done (2026-12-21) |
+| 4. App | Docker Compose: one container, runs as a non-root user, key passed at runtime, decisions kept in a volume | ✅ Done (2026-12-21) |
+| 4. App | Hosted demo on AWS | ⏳ Next |
+| 5. Evals | Re-run the eval after the agent fixes (January), Langfuse tracing | — |
 
 ## Layout
 
@@ -85,7 +99,12 @@ src/agentic_telecom/   the package
   llm.py               Cohere client + retry on rate limits
   agent.py             the investigation agent (python -m agentic_telecom.agent demo-qc | fcc:vz-2024-09)
   actions.py           decision log: who approved or rejected what, and the root-cause summary
+  evals.py             eval runner and report (python -m agentic_telecom.evals --report)
+  web.py               FastAPI app: API, background worker, live events (python -m agentic_telecom.web)
+  static/              the web page (index.html) and icons
+evals/                 eval results per model and REPORT.md
 tests/                 pytest tests
+Dockerfile, compose.yaml   the container setup
 archive/               earlier working version (telecom v1)
 ```
 

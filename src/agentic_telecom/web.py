@@ -310,4 +310,6 @@ class LockedIndex:
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(create_app(default_service()), host="127.0.0.1", port=int(os.getenv("PORT", "8000")))
+    # HOST stays 127.0.0.1 (this computer only) unless set; the Docker image sets 0.0.0.0 so the
+    # container's port can be published, and compose then publishes it to 127.0.0.1 only.
+    uvicorn.run(create_app(default_service()), host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8000")))

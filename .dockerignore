@@ -1,10 +1,13 @@
-.venv
+# Never copied into the image: secrets, private material, local data, dev-only files.
 .env
-.git
+archive
 data
 traces
-archive
+.venv
+.git
+.github
 tests
 __pycache__
+*.pyc
 *.egg-info
 .pytest_cache

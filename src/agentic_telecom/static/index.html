@@ -400,7 +400,7 @@ function renderDashboard() {
       ref: {value: M.dropped_call_pct.limit, label: M.dropped_call_pct.limit_label}, fmt: (v) => v.toFixed(1) + "%"});
     lineChart(box(), {title: "In-app chat errors", sub: "Support chats that fail to start, daily", days: dash.days, marks,
       series: [{name: "chat errors", values: M.chat_error_pct.values, color: "var(--series-1)"}],
-      ref: {value: M.chat_error_pct.limit, label: M.chat_error_pct.limit_label}, fmt: (v) => v.toFixed(0) + "%"});
+      ref: {value: M.chat_error_pct.limit, label: M.chat_error_pct.limit_label}, fmt: (v) => v.toFixed(1) + "%"});
     lineChart(box(), {title: "Average bill", sub: "Per invoice, daily", days: dash.days, marks, zero: false,
       series: [{name: "average bill", values: M.avg_bill.values, color: "var(--series-1)"}],
       ref: {value: M.avg_bill.limit, label: M.avg_bill.limit_label}, fmt: (v) => "$" + v.toFixed(0)});

@@ -142,6 +142,17 @@ def test_runs_per_visitor_are_rate_limited(client, monkeypatch):
     assert service.start("demo-qc", "replay", visitor="1.2.3.4")
 
 
+def test_rate_limit_uses_the_real_visitor_behind_cloudfront(client, monkeypatch):
+    c, service = client
+    monkeypatch.setattr(web, "RUNS_PER_MINUTE", 1)
+    start = lambda xff: c.post("/api/runs", json={"case_id": "demo-qc"}, headers={"X-Forwarded-For": xff}).status_code
+    service.public = True
+    assert start("1.1.1.1") == 200 and start("2.2.2.2") == 200     # two visitors, same proxy
+    assert start("9.9.9.9, 1.1.1.1") == 429                         # a faked first entry does not help
+    service.public = False                                          # no proxy: the header is ignored
+    assert start("3.3.3.3") == 200 and start("4.4.4.4") == 429
+
+
 def test_too_many_runs_in_progress_are_refused(client, monkeypatch):
     c, service = client
     monkeypatch.setattr(web, "MAX_ACTIVE", 2)

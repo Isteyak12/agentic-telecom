@@ -44,7 +44,7 @@ from .config import ROOT, settings
 
 WORKERS = 2
 REPLAY_DELAY_S = 0.6     # pause between replayed steps, so people can follow along
-RUNS_PER_MINUTE = 6      # per visitor (by IP address)
+RUNS_PER_MINUTE = 30     # per visitor (by IP address; people on one Wi-Fi often share an address)
 MAX_ACTIVE = 10          # runs still going at once, across all visitors
 MAX_KEPT = 100           # runs kept in memory; the oldest finished ones are dropped first
 STATIC = Path(__file__).parent / "static"
@@ -126,7 +126,7 @@ class Service:
         if sum(r.status == "running" for r in self.runs.values()) >= MAX_ACTIVE:
             raise HTTPException(429, "busy: many runs in progress; try again in a minute")
         recent.append(now)
-        for v in [v for v, times in self._starts.items() if not times]:   # keep the table small
+        for v in [v for v, times in self._starts.items() if not times or now - times[-1] > 60]:   # keep the table small
             del self._starts[v]
 
     def _forget_old_runs(self):
@@ -250,6 +250,18 @@ class Decision(BaseModel):
     note: str = Field("", max_length=200)
 
 
+def visitor_address(request: Request, behind_proxy: bool) -> str:
+    """Who is asking, for the rate limit. On the hosted demo requests come through CloudFront, which
+    adds the visitor's address as the LAST entry of X-Forwarded-For; earlier entries are whatever the
+    visitor sent, so they are ignored. Someone calling the server directly can fake the header:
+    MAX_ACTIVE still limits them."""
+    if behind_proxy:
+        last = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+        if last:
+            return last[:64]
+    return request.client.host if request.client else "unknown"
+
+
 def create_app(service: Service) -> FastAPI:
     app = FastAPI(title="Agentic Telecom", description="On-call AI analyst with human approval, built on Cohere.")
 
@@ -277,8 +289,7 @@ def create_app(service: Service) -> FastAPI:
 
     @app.post("/api/runs")
     def start(body: StartRun, request: Request):
-        visitor = request.client.host if request.client else "unknown"
-        return service.start(body.case_id, body.mode, visitor).view()
+        return service.start(body.case_id, body.mode, visitor_address(request, service.public)).view()
 
     @app.get("/api/runs/{run_id}")
     def status(run_id: str):

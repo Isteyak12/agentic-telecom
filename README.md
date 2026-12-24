@@ -8,6 +8,8 @@ An on-call AI analyst for a mobile carrier's support team, built on Cohere. When
 
 **Latest eval (v2, 30 cases incl. 6 on real FCC complaint data):** Command A Plus passes **25/30 (83%)**, where a case passes only if the diagnosis, the action *and* the evidence the agent actually queried are right. The usual dashboard shortcut scores 11/30 (36%); Command A (the v1 model) 12/30 (40%). Full breakdown: [evals/REPORT.md](evals/REPORT.md).
 
+**Live demo:** https://d3neevnvaqv0kr.cloudfront.net (replays recorded agent runs; press Investigate, then approve or reject)
+
 ## Working version (v1)
 
 The first working version (then called DriftScout) is in [`archive/telecom_v1/`](archive/telecom_v1/). It has four planted incidents across four Canadian regions:
@@ -61,7 +63,7 @@ Without Docker, after Setup: `python -m agentic_telecom.web` (opens on http://12
 
 The page shows the dashboard an on-call person would see, then the agent's investigation step by step, then its proposal with Approve / Reject. **Replay** plays back a recorded eval run and needs no API key. **Live** runs the agent against Cohere and needs `COHERE_API_KEY` in `.env` (the key is passed to the container at runtime and is never baked into the image). Approvals are kept in a Docker volume, so they survive restarts.
 
-**Hosted demo** (one small AWS Lightsail server, Ubuntu + Docker, no API key on it, so replay only):
+**Hosted demo** (one small AWS Lightsail server, Ubuntu + Docker, no API key on it, so replay only; CloudFront in front adds https):
 
 ```bash
 git clone https://github.com/Isteyak12/agentic-telecom.git && cd agentic-telecom
@@ -69,7 +71,7 @@ BIND=0.0.0.0 APP_PORT=80 ALLOW_LIVE=0 PUBLIC=1 docker compose up -d --build
 # to update later: git pull, then the same docker compose line
 ```
 
-`PUBLIC=1` means visitors can approve or reject, but their decisions are only shown back to them, never saved to the shared log. Everywhere, each visitor can start at most 6 runs a minute and at most 10 runs can be in progress at once.
+`PUBLIC=1` means visitors can approve or reject, but their decisions are only shown back to them, never saved to the shared log. Everywhere, each visitor can start at most 30 runs a minute and at most 10 runs can be in progress at once.
 
 ## Progress
 
@@ -89,7 +91,7 @@ BIND=0.0.0.0 APP_PORT=80 ALLOW_LIVE=0 PUBLIC=1 docker compose up -d --build
 | 3. Agent | 4c. Eval runner: all 30 cases, both models, scored on diagnosis + action + evidence, vs. the dashboard rule ([report](evals/REPORT.md)); CI runs the tests on every push and weekly | ✅ Done (2026-12-20) |
 | 4. App | FastAPI + web page: dashboard with charts, live agent trace, approve/reject, decision log; background worker for runs; replay mode from recorded evals | ✅ Done (2026-12-21) |
 | 4. App | Docker Compose: one container, runs as a non-root user, key passed at runtime, decisions kept in a volume | ✅ Done (2026-12-21) |
-| 4. App | Hosted demo on AWS | ⏳ Next |
+| 4. App | Hosted demo on AWS: Lightsail server behind CloudFront (https), public mode with rate limits | ✅ Done (2026-12-24) |
 | 5. Evals | Re-run the eval after the agent fixes (January), Langfuse tracing | — |
 
 ## Layout

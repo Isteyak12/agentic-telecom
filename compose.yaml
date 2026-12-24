@@ -1,6 +1,6 @@
 # One command starts the app:  docker compose up --build   ->  http://localhost:8001
 # Stop it with Ctrl+C, or `docker compose down` (the decision log survives in the "appdata" volume).
-# On a public server:  BIND=0.0.0.0 APP_PORT=80 ALLOW_LIVE=0 docker compose up -d --build
+# On a public server:  BIND=0.0.0.0 APP_PORT=80 ALLOW_LIVE=0 PUBLIC=1 docker compose up -d --build
 services:
   app:
     build: .
@@ -11,6 +11,7 @@ services:
         required: false
     environment:
       AGENTIC_TELECOM_ALLOW_LIVE: "${ALLOW_LIVE:-1}"   # "0" = replay only (public demo)
+      AGENTIC_TELECOM_PUBLIC: "${PUBLIC:-0}"           # "1" = visitors' decisions are not saved
     volumes:
       - appdata:/app/data
     restart: unless-stopped

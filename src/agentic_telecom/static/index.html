@@ -127,6 +127,7 @@ th { color: var(--ink-3); font-weight: 400; }
   <div id="trace"><div class="ev plan">Pick an incident and click Investigate.</div></div>
 
   <h3>Decision log</h3>
+  <div class="dash-note" id="log-note"></div>
   <div class="panel"><table class="log" id="log"></table></div>
 </main>
 
@@ -139,6 +140,7 @@ const LABEL = {
   fix_billing: "Fix billing and credit customers", no_action: "No action: close the alert",
 };
 let cases = [], mode = "replay", info = {}, current = null;
+const mine = [];   // public demo: this visitor's decisions, kept in the page only
 
 async function api(path, body) {
   const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
@@ -230,9 +232,13 @@ function enableDecision(run) {
     localStorage.setItem("operator", by.value.trim());
     try {
       if (approved && run.mode === "live") add("Writing the root-cause summary…", "plan");
-      const done = await api(`/api/runs/${run.id}/decision`, {approved, by: by.value, note: $("note").value});
+      const note = $("note").value;   // read now: the form is replaced below
+      const done = await api(`/api/runs/${run.id}/decision`, {approved, by: by.value, note});
       $("decide").innerHTML = `<b class="${approved ? "ok" : "bad"}">${approved ? "Approved" : "Rejected"}</b>
-        <span class="muted">by ${esc(by.value)} · logged</span>`;
+        <span class="muted">by ${esc(by.value)} · ${info.public ? "shown to you only" : "logged"}</span>`;
+      if (info.public) mine.unshift({decided_at: new Date().toISOString().slice(0, 19).replace("T", " "), approved,
+        diagnosis: run.verdict.diagnosis, action: run.verdict.action, region: run.verdict.region,
+        decided_by: by.value.trim(), note: note.trim()});
       if (done.summary) add(`<div class="k">root-cause summary</div><div class="summary">${esc(done.summary)}</div>`);
       loadLog();
     } catch (err) { add(esc(err.message), "err"); }
@@ -432,7 +438,10 @@ function miniChart(rows) {
 }
 
 async function loadLog() {
-  const rows = await api("/api/decisions");
+  const rows = info.public ? mine : await api("/api/decisions");
+  $("log-note").textContent = info.public
+    ? "Public demo: your decisions are shown here for you only and are not saved. A real deployment keeps every decision in an audit log the agent cannot write to."
+    : "";
   $("log").innerHTML = rows.length ? "<tr><th>when (UTC)</th><th>decision</th><th>proposal</th><th>by</th><th>note</th></tr>" +
     rows.map((r) => `<tr><td>${esc(r.decided_at)}</td><td class="${r.approved ? "ok" : "bad"}">${r.approved ? "approved" : "rejected"}</td>
       <td>${esc(LABEL[r.diagnosis] || r.diagnosis)} → ${esc(LABEL[r.action] || r.action)}${r.region ? " (" + esc(r.region) + ")" : ""}</td>

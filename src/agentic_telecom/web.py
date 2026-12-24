@@ -17,6 +17,10 @@ Two modes:
   replay  plays back a recorded eval run (evals/results/). Free, no key, always works: the default.
   live    runs the agent on Cohere for real. Only when a key is set and ALLOW_LIVE is on.
 
+Public mode (AGENTIC_TELECOM_PUBLIC=1, for the hosted demo): anyone can press Approve, so a
+visitor's decision is shown back to that visitor only and never written to the shared decision log.
+Limits apply everywhere: runs per visitor per minute, runs in progress, runs kept in memory.
+
 Start it:  python -m agentic_telecom.web    then open http://localhost:8000
 """
 import asyncio
@@ -25,20 +29,24 @@ import os
 import threading
 import time
 import uuid
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .actions import ActionLog
 from .config import ROOT, settings
 
 WORKERS = 2
 REPLAY_DELAY_S = 0.6     # pause between replayed steps, so people can follow along
+RUNS_PER_MINUTE = 6      # per visitor (by IP address)
+MAX_ACTIVE = 10          # runs still going at once, across all visitors
+MAX_KEPT = 100           # runs kept in memory; the oldest finished ones are dropped first
 STATIC = Path(__file__).parent / "static"
 
 
@@ -73,11 +81,14 @@ def load_recordings(model: str) -> dict[str, dict]:
 class Service:
     """Everything the endpoints do, without HTTP, so it is easy to test."""
 
-    def __init__(self, cases: list[dict], task_for, make_agent, recordings: dict, log: ActionLog, live: bool):
+    def __init__(self, cases: list[dict], task_for, make_agent, recordings: dict, log: ActionLog, live: bool,
+                 public: bool = False):
         self.cases = {c["id"]: c for c in cases}
         self.task_for, self.make_agent, self.recordings, self.log = task_for, make_agent, recordings, log
-        self.live = live
-        self.runs: dict[str, Run] = {}
+        self.live, self.public = live, public
+        self.runs: dict[str, Run] = {}        # oldest first (dicts keep insertion order)
+        self._starts: dict[str, deque] = defaultdict(deque)   # visitor -> times of their recent runs
+        self._limit_lock = threading.Lock()
         self.pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="run")
         self._agent, self._agent_lock = None, threading.Lock()
         self._dashboards: dict[str, dict] = {}
@@ -88,7 +99,7 @@ class Service:
                 self._agent = self.make_agent()
             return self._agent
 
-    def start(self, case_id: str, mode: str) -> Run:
+    def start(self, case_id: str, mode: str, visitor: str = "local") -> Run:
         case = self.cases.get(case_id)
         if case is None:
             raise HTTPException(404, f"unknown case {case_id!r}")
@@ -98,10 +109,29 @@ class Service:
             raise HTTPException(400, f"no recording for {case_id}; use live")
         if mode not in ("live", "replay"):
             raise HTTPException(400, "mode must be 'live' or 'replay'")
-        run = Run(uuid.uuid4().hex[:12], case_id, mode, case["question"])
-        self.runs[run.id] = run
+        with self._limit_lock:
+            self._check_limits(visitor)
+            run = Run(uuid.uuid4().hex[:12], case_id, mode, case["question"])
+            self.runs[run.id] = run
+            self._forget_old_runs()
         self.pool.submit(self._work, run)
         return run
+
+    def _check_limits(self, visitor: str):
+        now, recent = time.time(), self._starts[visitor]
+        while recent and now - recent[0] > 60:
+            recent.popleft()
+        if len(recent) >= RUNS_PER_MINUTE:
+            raise HTTPException(429, f"at most {RUNS_PER_MINUTE} runs a minute; try again shortly")
+        if sum(r.status == "running" for r in self.runs.values()) >= MAX_ACTIVE:
+            raise HTTPException(429, "busy: many runs in progress; try again in a minute")
+        recent.append(now)
+        for v in [v for v, times in self._starts.items() if not times]:   # keep the table small
+            del self._starts[v]
+
+    def _forget_old_runs(self):
+        for run_id in [r.id for r in self.runs.values() if r.status != "running"][:max(0, len(self.runs) - MAX_KEPT)]:
+            del self.runs[run_id]
 
     def _work(self, run: Run):
         try:
@@ -130,9 +160,10 @@ class Service:
             out = self.agent().decide(run_id, approved, by, note)
             run.summary, run.status = out["summary"], out["status"]
             run.events += [e for e in out["events"] if e["type"] in ("decision", "summary", "recorded")]
-        else:   # replay: logged like a real decision; the summary needs a live model, so it is skipped
-            self.log.record(run_id, run.question, run.verdict, approved, by.strip(), note.strip(),
-                            "(replay: summaries are written in live mode)" if approved else "")
+        else:   # replay: logged like a real decision (not on the public demo); no summary without a live model
+            if not self.public:
+                self.log.record(run_id, run.question, run.verdict, approved, by.strip(), note.strip(),
+                                "(replay: summaries are written in live mode)" if approved else "")
             run.status = "approved" if approved else "rejected"
             run.events.append({"type": "decision", "approved": approved, "by": by.strip(), "note": note.strip()})
         return run
@@ -215,8 +246,8 @@ class StartRun(BaseModel):
 
 class Decision(BaseModel):
     approved: bool
-    by: str
-    note: str = ""
+    by: str = Field(max_length=60)
+    note: str = Field("", max_length=200)
 
 
 def create_app(service: Service) -> FastAPI:
@@ -234,7 +265,7 @@ def create_app(service: Service) -> FastAPI:
 
     @app.get("/api/info")
     def info():
-        return {"live": service.live, "model": settings.chat_model, "workers": WORKERS}
+        return {"live": service.live, "public": service.public, "model": settings.chat_model, "workers": WORKERS}
 
     @app.get("/api/cases")
     def cases():
@@ -245,8 +276,9 @@ def create_app(service: Service) -> FastAPI:
         return service.dashboard(case_id)
 
     @app.post("/api/runs")
-    def start(body: StartRun):
-        return service.start(body.case_id, body.mode).view()
+    def start(body: StartRun, request: Request):
+        visitor = request.client.host if request.client else "unknown"
+        return service.start(body.case_id, body.mode, visitor).view()
 
     @app.get("/api/runs/{run_id}")
     def status(run_id: str):
@@ -274,6 +306,8 @@ def create_app(service: Service) -> FastAPI:
 
     @app.get("/api/decisions")
     def decisions():
+        if service.public:   # visitors' decisions are not stored; the page shows each visitor their own
+            return []
         return list(reversed(service.log.all()))[:50]
 
     return app
@@ -294,8 +328,9 @@ def default_service() -> Service:
         return Agent(PACK, LockedIndex(cohere_index(PACK)), cohere_chat())
 
     allow_live = os.getenv("AGENTIC_TELECOM_ALLOW_LIVE", "1") == "1"
+    public = os.getenv("AGENTIC_TELECOM_PUBLIC", "0") == "1"
     return Service(cases, task_for, make_agent, load_recordings(settings.chat_model), ActionLog(),
-                   live=settings.live and allow_live)
+                   live=settings.live and allow_live, public=public)
 
 
 class LockedIndex:

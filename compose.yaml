@@ -1,15 +1,16 @@
 # One command starts the app:  docker compose up --build   ->  http://localhost:8001
 # Stop it with Ctrl+C, or `docker compose down` (the decision log survives in the "appdata" volume).
+# On a public server:  BIND=0.0.0.0 APP_PORT=80 ALLOW_LIVE=0 docker compose up -d --build
 services:
   app:
     build: .
     ports:
-      - "127.0.0.1:8001:8000"   # reachable from this computer only
+      - "${BIND:-127.0.0.1}:${APP_PORT:-8001}:8000"   # default: reachable from this computer only
     env_file:
       - path: .env               # COHERE_API_KEY; without it the app runs in replay mode only
         required: false
     environment:
-      AGENTIC_TELECOM_ALLOW_LIVE: "1"   # set to "0" to allow replay only (e.g. a public demo)
+      AGENTIC_TELECOM_ALLOW_LIVE: "${ALLOW_LIVE:-1}"   # "0" = replay only (public demo)
     volumes:
       - appdata:/app/data
     restart: unless-stopped

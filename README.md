@@ -2,123 +2,145 @@
 
 [![tests](https://github.com/Isteyak12/agentic-telecom/actions/workflows/tests.yml/badge.svg)](https://github.com/Isteyak12/agentic-telecom/actions/workflows/tests.yml)
 
-An on-call AI analyst for a mobile carrier's support team, built on Cohere. When support contacts spike or drop, it investigates like an analyst would, tells a broken app release apart from a network fault or a billing mistake, and proposes one action for a human to approve.
+**An on-call AI analyst for a mobile carrier.** When support contacts spike or drop, it queries the data, finds the cause (a broken app release, a network fault or a billing mistake) and proposes one action. A person approves or rejects it.
 
-**Built with:** Cohere Command A Plus (tool use), Embed 5 + Rerank 5 (retrieval), LangGraph (agent loop + human approval), Qdrant, SQLite, FastAPI (live progress over server-sent events), Docker Compose, Python.
+**[Try the live demo](https://d3neevnvaqv0kr.cloudfront.net)**: pick an incident, press Investigate, then approve or reject. It replays recorded agent runs, so there is nothing to sign up for.
 
-**Latest eval (v2, 30 cases incl. 6 on real FCC complaint data):** Command A Plus passes **25/30 (83%)**, where a case passes only if the diagnosis, the action *and* the evidence the agent actually queried are right. The usual dashboard shortcut scores 11/30 (36%); Command A (the v1 model) 12/30 (40%). Full breakdown: [evals/REPORT.md](evals/REPORT.md).
+![Dashboard for the Quebec incident: contacts are up 36% and an alert blames the latest app release, but only network-related contacts are rising](docs/dashboard.png)
 
-**Live demo:** https://d3neevnvaqv0kr.cloudfront.net (replays recorded agent runs; press Investigate, then approve or reject)
+## The problem
 
-## Working version (v1)
+A dashboard shows *that* something moved, not *why*, and the obvious explanation is often wrong. Four incidents from the demo:
 
-The first working version (then called DriftScout) is in [`archive/telecom_v1/`](archive/telecom_v1/). It has four planted incidents across four Canadian regions:
-
-| Region | What a contact-volume dashboard says | What actually happened |
+| Region | The obvious explanation | What actually happened |
 |---|---|---|
-| ON | Contacts down, "looks improved" | New app release broke in-app support chat, so customers can't reach support |
-| QC | "The new app broke it" | A network backhaul link is degrading; the app patch is a red herring |
-| BC | "The new app broke it" | A billing plan migration overcharged customers without notice |
-| AB | One alert | A 25-minute portal outage caused a one-hour spike; no action needed |
+| Ontario | Contacts are down, so the new app is working | The new release broke in-app chat, so customers can't reach support |
+| Quebec | Contacts jumped after an app patch, so roll it back | A network link was failing; dropped calls began rising the day before the patch |
+| British Columbia | Contacts jumped, so blame the app | A billing migration overcharged customers |
+| Alberta | Contacts spiked for an hour, so something is broken | A 25-minute portal outage that was already over; nothing to do |
 
-The agent queries contact, network, app and billing data plus a change log and customer messages, retrieves the matching runbook, and proposes one action that a human must approve. See [its README](archive/telecom_v1/README.md) to run it.
+## Results
 
-**Live eval result (2026-12-08, `command-a-03-2025`):**
+30 incidents: 24 generated ones with a known cause, and 6 periods of real US FCC wireless complaints (carrier outages, a price increase and quiet months).
 
-| Region | Expected | Agent | Dashboard rule | Tool calls | Seconds |
-|---|---|---|---|---|---|
-| ON | app regression | ✓ | ✗ (healthy) | 7 | 23.9 |
-| QC | network degradation | ✓ | ✗ (app regression) | 6 | 17.4 |
-| BC | billing error | ✓ | ✗ (app regression) | 7 | 18.1 |
-| AB | healthy | ✓ | ✓ | 8 | 18.3 |
-| **Total** | | **4/4** | **1/4** | | |
+| | Passed |
+|---|---|
+| **Agent with Cohere Command A Plus** | **25/30 (83%)** |
+| Agent with the older Command A | 12/30 (40%) |
+| Dashboard rule: "a jump means the latest release broke something" | 11/30 |
 
-A case counts as correct only if both the diagnosis and the proposed action match. Raw results: [`eval_results.json`](archive/telecom_v1/eval_results.json).
+The agent passes only if the diagnosis, the action **and** the evidence are right: it must have queried the tables a careful analyst would check. The dashboard rule is scored on its diagnosis alone. See the [full report](evals/REPORT.md) for every case, including the failures.
 
-**Known limitation:** only 4 cases, and the score checks the final answer, not the evidence. In the QC run the agent reached the right answer from the change log and customer messages but never queried the dropped-call rate, the strongest signal. v2 adds 20+ scenarios and checks which evidence the agent used.
+**Known limits**
 
-## Rebuild in progress (v2)
+- The score checks which tables the agent read, not every number it quotes. A live run turned up a wrong one: the agent grouped hourly data by day without adding it up, and reported 41 contacts instead of 3,810. The SQL tool now refuses such queries. These results and the demo's recordings are from before that fix, so some recorded evidence has wrong contact counts. A new eval is planned for January 2027.
+- On the real FCC data it passes 4 of 6 and misses both network outages. Those complaints are its only source there, with no network or billing data to compare.
 
-v2 is a clean rewrite aimed at a demo at CUSEC (January 2027): LangGraph orchestration with a human-approval step, tools exposed over MCP, Qdrant for retrieval, 20+ eval scenarios, Docker Compose, and pluggable "domain packs" so the same agent can run on other industries.
+## How it works
 
-## Setup
-
-```bash
-python -m venv .venv
-.venv/Scripts/activate        # Windows; use source .venv/bin/activate on macOS/Linux
-pip install -e ".[dev]"
-cp .env.example .env          # add COHERE_API_KEY
-pytest
+```mermaid
+flowchart LR
+    Q[Question] --> T[Think<br/>Command A Plus]
+    T -->|calls a tool| A[Run the tool]
+    A --> T
+    A -->|verdict accepted| P{{Pause: a person decides}}
+    P -->|approve| S[Write root-cause summary]
+    P -->|reject| L[(Decision log)]
+    S --> L
+    L -.->|live runs| M[(Incident memory)]
+    M -.->|hints| A
 ```
 
-## Run the app
+| Tool | What it does |
+|---|---|
+| `query_data` | Runs SQL the agent writes, read-only |
+| `search_runbooks` | Finds the right procedure: Cohere Embed 5, Qdrant, then Cohere Rerank 5 |
+| `search_past_incidents` | Finds similar past incidents and what people decided (optional, on Backboard.io) |
+| `submit_verdict` | Proposes a diagnosis and one action, with evidence |
 
-With Docker (no Python setup needed):
+**What keeps it in check**
 
-```bash
-docker compose up --build     # then open http://127.0.0.1:8001
-```
+- **It can't act.** It only proposes. The run stops until a person decides, and every decision is logged where the agent can't write.
+- **It can't change data.** The SQL tool allows reading only, with row and time limits.
+- **The action must match the policy.** If it doesn't follow from the diagnosis, the code rejects the verdict and the agent has to fix it.
+- **Memory is a hint, not evidence.** A verdict based only on past incidents is refused. Memory is off in evals, so the agent can't look up old answers.
 
-Without Docker, after Setup: `python -m agentic_telecom.web` (opens on http://127.0.0.1:8000).
+**Built with:** Cohere (Command A Plus, Embed 5, Rerank 5), LangGraph, Qdrant, Backboard.io, SQLite, FastAPI, Docker, Python. The demo runs on AWS (Lightsail and CloudFront).
 
-The page shows the dashboard an on-call person would see, then the agent's investigation step by step, then its proposal with Approve / Reject. **Replay** plays back a recorded eval run and needs no API key. **Live** runs the agent against Cohere and needs `COHERE_API_KEY` in `.env` (the key is passed to the container at runtime and is never baked into the image). Approvals are kept in a Docker volume, so they survive restarts.
+## Run it yourself
 
-**Hosted demo** (one small AWS Lightsail server, Ubuntu + Docker, no API key on it, so replay only; CloudFront in front adds https):
+With Docker, no API key needed:
 
 ```bash
 git clone https://github.com/Isteyak12/agentic-telecom.git && cd agentic-telecom
+docker compose up --build     # then open http://127.0.0.1:8001
+```
+
+**Replay** mode plays back recorded runs. **Live** mode runs the agent for real; it needs a Cohere key:
+
+```bash
+cp .env.example .env          # add COHERE_API_KEY; BACKBOARD_API_KEY is optional (incident memory)
+```
+
+With incident memory on, each decided live incident is sent to Backboard.io, including the reviewer's note but not their name.
+
+<details>
+<summary><b>Development setup</b></summary>
+
+Needs Python 3.12 or newer.
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate                      # Windows; on macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+pytest                                      # no API key needed
+python -m agentic_telecom.web               # the app, on http://127.0.0.1:8000
+python -m agentic_telecom.agent demo-qc     # one live investigation in the terminal
+python -m agentic_telecom.evals --report    # rebuild the eval report from saved results
+```
+
+</details>
+
+<details>
+<summary><b>Hosting a public demo</b></summary>
+
+On a server with Docker:
+
+```bash
 BIND=0.0.0.0 APP_PORT=80 ALLOW_LIVE=0 PUBLIC=1 docker compose up -d --build
-# to update later: git pull, then the same docker compose line
 ```
 
-`PUBLIC=1` means visitors can approve or reject, but their decisions are only shown back to them, never saved to the shared log. Everywhere, each visitor can start at most 30 runs a minute and at most 10 runs can be in progress at once.
+`ALLOW_LIVE=0` allows replays only, so no API key is needed on the server. `PUBLIC=1` shows visitors their own decisions without saving them, and expects a proxy such as CloudFront in front. Each visitor can start 30 runs a minute, and 10 runs can be in progress at once.
 
-## Progress
+</details>
 
-| Step | Piece | Status |
-|---|---|---|
-| 1. Data | Project skeleton: package layout, central settings (`config.py`), tests, git | ✅ Done (2026-11-30) |
-| 0. Baseline | v1 run live against Cohere: 4/4 vs. dashboard rule 1/4 | ✅ Done (2026-12-08) |
-| 1. Data | 2a. Domain pack layout: `DomainPack` contract, telecom pack, runbooks | ✅ Done (2026-12-09) |
-| 1. Data | 2b. Configurable telecom data generator: incidents as settings, red herrings, French messages in Quebec | ✅ Done (2026-12-11) |
-| 1. Data | 2c. 24 eval scenarios (mild, early, red herrings, quiet controls, several incidents at once, French), each with the evidence an analyst must check; a test proves every one is solvable from the data | ✅ Done (2026-12-18) |
-| 1. Data | 2d. Real-data check: 6 windows of real FCC wireless complaints (AT&T and Verizon outages, a T-Mobile price-increase billing spike, 3 quiet controls), each cause publicly documented | ✅ Done (2026-12-18) |
-| 2. Tools | 3a. SQL tool: read-only (SQLite allow-list), row and time limits, readable errors, records which tables were read; works on generated and real data | ✅ Done (2026-12-19) |
-| 2. Tools | 3b. Runbook search: Cohere Embed 5 + Qdrant (local mode) + Rerank 5, index cached, rate-limit retry; 7/7 live questions (2 in French) find the right runbook | ✅ Done (2026-12-19) |
-| 2. Tools | 3c. MCP server exposing the tools | Later (after the agent) |
-| 3. Agent | 4a. Investigation loop (LangGraph, Command A Plus): policy guard on the verdict, empty results not counted as evidence, budget warning before the step limit. First live runs: Quebec demo ✅, real Verizon outage ✅ (model comparison: see 4c) | ✅ Done (2026-12-19) |
-| 3. Agent | 4b. Human approval: the run pauses at the proposal (LangGraph interrupt + checkpointer); approve or reject with name and note; approved runs get a root-cause summary; every decision goes to a separate decision log the agent cannot write to | ✅ Done (2026-12-19) |
-| 3. Agent | 4c. Eval runner: all 30 cases, both models, scored on diagnosis + action + evidence, vs. the dashboard rule ([report](evals/REPORT.md)); CI runs the tests on every push and weekly | ✅ Done (2026-12-20) |
-| 4. App | FastAPI + web page: dashboard with charts, live agent trace, approve/reject, decision log; background worker for runs; replay mode from recorded evals | ✅ Done (2026-12-21) |
-| 4. App | Docker Compose: one container, runs as a non-root user, key passed at runtime, decisions kept in a volume | ✅ Done (2026-12-21) |
-| 4. App | Hosted demo on AWS: Lightsail server behind CloudFront (https), public mode with rate limits | ✅ Done (2026-12-24) |
-| 5. Evals | Re-run the eval after the agent fixes (January), Langfuse tracing | — |
-
-## Layout
+<details>
+<summary><b>Code layout</b></summary>
 
 ```
-src/agentic_telecom/   the package
-  config.py            all settings, read from .env
-  domains/             one folder per industry ("domain pack")
-    base.py            what every pack must provide
-    telecom/           diagnoses, actions, tables, runbooks/ for telecom
-      generator.py     builds the data: 14 days x 4 regions, incidents as settings
-      scenarios.py     eval scenarios: question + world + right answer + evidence to check
-      real_fcc.py      real-data check on US FCC complaints (download once: python -m ...real_fcc)
-  tools/               what the agent can call; plain Python, tested without an LLM
-    sql.py             read-only SQL over any SQLite database
-    search.py          runbook search: Embed -> Qdrant -> Rerank
-  llm.py               Cohere client + retry on rate limits
-  agent.py             the investigation agent (python -m agentic_telecom.agent demo-qc | fcc:vz-2024-09)
-  actions.py           decision log: who approved or rejected what, and the root-cause summary
-  evals.py             eval runner and report (python -m agentic_telecom.evals --report)
-  web.py               FastAPI app: API, background worker, live events (python -m agentic_telecom.web)
-  static/              the web page (index.html) and icons
-evals/                 eval results per model and REPORT.md
-tests/                 pytest tests
-Dockerfile, compose.yaml   the container setup
-archive/               earlier working version (telecom v1)
+src/agentic_telecom/
+  agent.py             the investigation loop and the approval pause
+  tools/sql.py         read-only SQL with safety checks
+  tools/search.py      runbook search
+  memory.py            incident memory (Backboard.io)
+  actions.py           decision log
+  evals.py             eval runner and report
+  web.py, static/      the web app
+  config.py, llm.py    settings; Cohere client with retries
+  domains/telecom/     everything telecom-specific: causes, actions, runbooks, data, scenarios
+evals/                 saved results and the report
+tests/                 run on every push
+archive/telecom_v1/    the first version of this project
 ```
+
+Everything telecom-specific lives in one "domain pack", so another industry means writing a new pack rather than a new agent.
+
+</details>
+
+## What's next
+
+- Re-run the eval with the SQL fix, and record new demo runs
+- Expose the tools over MCP, so other agents can use them
 
 ## License
 

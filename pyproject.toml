@@ -12,6 +12,7 @@ dependencies = [
     "langgraph>=1.0",        # runs the agent loop; enables the human-approval pause
     "fastapi>=0.110",        # web backend
     "uvicorn>=0.29",         # runs the web backend
+    "sqlglot>=25",           # reads the agent's SQL to catch GROUP BY mistakes
     "httpx>=0.25",           # calls Backboard (incident memory)
 ]
 

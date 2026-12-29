@@ -74,3 +74,33 @@ def test_schema_lists_tables_and_columns(db):
 def test_missing_file_is_a_clear_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         SQLiteDatabase(tmp_path / "nope.db")
+
+
+@pytest.mark.parametrize("bad, column", [
+    # from a real run: one arbitrary hour per day, reported as the day's total
+    ("SELECT substr(ts,1,10) as day, contacts, app_version FROM contacts_hourly WHERE region='QC' GROUP BY day", "contacts"),
+    ("SELECT region, day, dropped_call_pct FROM network_daily GROUP BY region", "dropped_call_pct"),
+    ("SELECT contacts, SUM(cat_network) FROM contacts_hourly", "contacts"),
+    ("SELECT region, 100.0 * cat_network / SUM(contacts) FROM contacts_hourly GROUP BY region", "cat_network"),
+    ("SELECT * FROM contacts_hourly GROUP BY region", "*"),
+    ("WITH d AS (SELECT region, contacts c FROM contacts_hourly GROUP BY region) SELECT region, c FROM d", "contacts"),
+])
+def test_grouped_query_that_would_show_an_arbitrary_row_is_refused(db, bad, column):
+    r = db.query(bad)
+    assert not r.ok() and column in r.error and "SUM" in r.error
+    assert r.rows == [] and r.tables == set()      # nothing shown, nothing counted as checked
+
+
+@pytest.mark.parametrize("good", [
+    "SELECT substr(ts,1,10) AS day, SUM(contacts) FROM contacts_hourly WHERE region='QC' GROUP BY day ORDER BY day",
+    "SELECT substr(ts,1,10), region, SUM(contacts) FROM contacts_hourly GROUP BY 1, 2",
+    "SELECT day, dropped_call_pct FROM network_daily WHERE region='QC' GROUP BY day",    # one row per day: harmless
+    "SELECT region, day, MAX(dropped_call_pct) FROM network_daily GROUP BY region",      # SQLite: the row of the max
+    "SELECT region, ROUND(100.0 * SUM(cat_network) / SUM(contacts), 1) FROM contacts_hourly GROUP BY region",
+    "SELECT day, dropped_call_pct FROM network_daily WHERE region='QC'",
+    "WITH d AS (SELECT substr(ts,1,10) day, SUM(contacts) c FROM contacts_hourly GROUP BY 1) SELECT AVG(c) FROM d",
+])
+def test_correct_grouped_queries_still_work(db, good):
+    r = db.query(good)
+    assert r.ok(), r.error
+    assert r.rows

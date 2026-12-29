@@ -87,7 +87,9 @@ def test_page_is_told_whether_the_incident_was_remembered(client):
 
 @pytest.mark.parametrize("public", ["0", "1"])
 def test_public_site_never_gets_a_memory(monkeypatch, public):
+    from dataclasses import replace
     monkeypatch.setenv("AGENTIC_TELECOM_PUBLIC", public)
+    monkeypatch.setattr("agentic_telecom.memory.settings", replace(web.settings, backboard_api_key="test-key"))
     monkeypatch.setattr("agentic_telecom.tools.search.cohere_index", lambda pack: FakeIndex())
     monkeypatch.setattr("agentic_telecom.agent.cohere_chat", lambda *a: None)
     assert (web.default_service().make_agent().memory is None) == (public == "1")

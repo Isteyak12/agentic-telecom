@@ -10,8 +10,9 @@
     POST /api/runs/{id}/decision    approve or reject {approved, by, note}
     GET  /api/decisions             the decision log
 
-Runs go to a background worker (a small thread pool), so the page never waits on a 30-second
-request, and at most WORKERS runs call Cohere at once (the trial key allows 10 calls/minute).
+Runs go to background workers (thread pools), so the page never waits on a 30-second request.
+At most WORKERS live runs call Cohere at once (the trial key allows 10 calls/minute). Replays have
+their own pool: they call nothing, so up to MAX_ACTIVE people can watch one at the same time.
 
 Two modes:
   replay  plays back a recorded eval run (evals/results/). Free, no key, always works: the default.
@@ -89,7 +90,8 @@ class Service:
         self.runs: dict[str, Run] = {}        # oldest first (dicts keep insertion order)
         self._starts: dict[str, deque] = defaultdict(deque)   # visitor -> times of their recent runs
         self._limit_lock = threading.Lock()
-        self.pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="run")
+        self.pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="live")
+        self.replay_pool = ThreadPoolExecutor(max_workers=MAX_ACTIVE, thread_name_prefix="replay")
         self._agent, self._agent_lock = None, threading.Lock()
         self._dashboards: dict[str, dict] = {}
 
@@ -114,7 +116,7 @@ class Service:
             run = Run(uuid.uuid4().hex[:12], case_id, mode, case["question"])
             self.runs[run.id] = run
             self._forget_old_runs()
-        self.pool.submit(self._work, run)
+        (self.pool if mode == "live" else self.replay_pool).submit(self._work, run)
         return run
 
     def _check_limits(self, visitor: str):

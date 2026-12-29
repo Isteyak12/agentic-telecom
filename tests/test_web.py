@@ -1,5 +1,6 @@
 """Web backend tests: replay and live runs, live progress, decisions. No Cohere calls."""
 import json
+import threading
 import time
 
 import pytest
@@ -156,7 +157,7 @@ def test_rate_limit_uses_the_real_visitor_behind_cloudfront(client, monkeypatch)
 def test_too_many_runs_in_progress_are_refused(client, monkeypatch):
     c, service = client
     monkeypatch.setattr(web, "MAX_ACTIVE", 2)
-    service.pool.submit = lambda *a: None          # runs never finish
+    service.replay_pool.submit = lambda *a: None          # runs never finish
     service.start("demo-qc", "replay", visitor="a")
     service.start("demo-qc", "replay", visitor="b")
     with pytest.raises(web.HTTPException) as e:
@@ -164,11 +165,20 @@ def test_too_many_runs_in_progress_are_refused(client, monkeypatch):
     assert e.value.status_code == 429 and "busy" in e.value.detail
 
 
+def test_many_people_can_watch_replays_at_once(client, monkeypatch):
+    c, service = client
+    everyone = threading.Barrier(web.MAX_ACTIVE, timeout=5)      # opens only if all replays run together
+    monkeypatch.setattr(service, "_work", lambda run: (everyone.wait(), setattr(run, "status", "awaiting_approval")))
+    runs = [service.start("demo-qc", "replay", visitor=str(i)) for i in range(web.MAX_ACTIVE)]
+    for run in runs:
+        wait(c, run.id)
+
+
 def test_old_finished_runs_are_forgotten(client, monkeypatch):
     c, service = client
     monkeypatch.setattr(web, "MAX_KEPT", 3)
     monkeypatch.setattr(web, "RUNS_PER_MINUTE", 100)
-    service.pool.submit = lambda *a: None
+    service.replay_pool.submit = lambda *a: None
     runs = [service.start("demo-qc", "replay", visitor="a") for _ in range(3)]
     runs[0].status = runs[1].status = "awaiting_approval"            # finished
     newest = service.start("demo-qc", "replay", visitor="a")

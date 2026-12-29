@@ -12,6 +12,7 @@ dependencies = [
     "langgraph>=1.0",        # runs the agent loop; enables the human-approval pause
     "fastapi>=0.110",        # web backend
     "uvicorn>=0.29",         # runs the web backend
+    "httpx>=0.25",           # calls Backboard (incident memory)
 ]
 
 [project.optional-dependencies]

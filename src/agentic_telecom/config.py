@@ -28,6 +28,8 @@ _load_dotenv(ROOT / ".env")
 class Settings:
     # repr=False: the key never appears when settings are printed (error messages, test failures, logs)
     cohere_api_key: str | None = field(default=os.getenv("COHERE_API_KEY") or None, repr=False)
+    # optional: incident memory (memory.py). Without it everything else works the same
+    backboard_api_key: str | None = field(default=os.getenv("BACKBOARD_API_KEY") or None, repr=False)
     domain: str = os.getenv("AGENTIC_TELECOM_DOMAIN", "telecom")     # which domain pack to load
     data_dir: Path = Path(os.getenv("AGENTIC_TELECOM_DATA_DIR", ROOT / "data"))
 

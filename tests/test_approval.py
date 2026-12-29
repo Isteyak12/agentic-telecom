@@ -91,11 +91,15 @@ class FakeMemory:
     enabled = True
 
     def __init__(self, works=True):
-        self.works, self.saved = works, []
+        self.works, self.saved, self.asked = works, [], []
 
     def save(self, *incident):
         self.saved.append(incident)
         return self.works
+
+    def find(self, query, skip=""):
+        self.asked.append((query, skip))
+        return [{"text": "Incident old1 on 2026-03-02: ...", "distance": 0.3}] if self.works else None
 
 
 @pytest.mark.parametrize("approved", [True, False])

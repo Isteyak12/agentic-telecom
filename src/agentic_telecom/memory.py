@@ -21,14 +21,20 @@ URL = "https://app.backboard.io/api"
 NOTEBOOK = "agentic-telecom-incidents"   # Backboard keeps memories inside a named "assistant"; this is ours
 TIMEOUT_S = 10.0
 MAX_DISTANCE = 0.5   # search scores are distances: lower = closer. Matches further than this are dropped
+SEARCH_LIMIT = 20    # ask for extra, because some matches are dropped afterwards
 
 log = logging.getLogger(__name__)
+
+
+def headline(day: str, question: str) -> str:
+    """What makes two runs the same incident: the same question on the same day."""
+    return f"on {day}: {question}"
 
 
 def incident_text(run_id: str, day: str, question: str, verdict: dict, approved: bool, note: str = "") -> str:
     """One incident as text. Search returns only the text, so the id, the date and the
     decision must be in it."""
-    lines = [f"Incident {run_id} on {day}: {question}",
+    lines = [f"Incident {run_id} {headline(day, question)}",
              f"Region: {verdict.get('region') or 'not given'}",
              f"Diagnosis: {verdict['diagnosis']}",
              f"Proposed action: {verdict['action']}",
@@ -59,15 +65,17 @@ class IncidentMemory:
         return self._try("save", lambda: self._call("POST", self._memories(), {
             "content": incident_text(run_id, day, question, verdict, approved, note)})) is not None
 
-    def find(self, question: str, limit: int = 3) -> list[dict] | None:
+    def find(self, query: str, limit: int = 3, skip: str = "") -> list[dict] | None:
         """Similar past incidents, closest first: [{"text", "distance"}].
+        skip: leave out incidents containing this text (the agent skips earlier runs of its own question).
         [] means nothing similar is on record; None means memory could not be checked."""
         found = self._try("find", lambda: [
             {"text": m["content"], "distance": round(m["score"], 3)}
-            for m in self._call("POST", f"{self._memories()}/search", {"query": question, "limit": limit})["memories"]])
+            for m in self._call("POST", f"{self._memories()}/search", {"query": query, "limit": SEARCH_LIMIT})["memories"]])
         if found is None:
             return None
-        return sorted((m for m in found if m["distance"] <= MAX_DISTANCE), key=lambda m: m["distance"])
+        close = [m for m in found if m["distance"] <= MAX_DISTANCE and not (skip and skip in m["text"])]
+        return sorted(close, key=lambda m: m["distance"])[:limit]
 
     # ---- talking to Backboard ----
 

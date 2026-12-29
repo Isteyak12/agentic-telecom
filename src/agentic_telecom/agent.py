@@ -12,10 +12,11 @@
 - record:    the decision (approved or rejected, by whom, why) goes into the decision log and,
              if incident memory is on, into the memory for later incidents (memory.py).
 
-The model never touches data directly; it can only ask for these three tools:
+The model never touches data directly; it can only ask for these tools:
   query_data       read-only SQL (tools/sql.py)
   search_runbooks  Embed -> Qdrant -> Rerank (tools/search.py)
   submit_verdict   its final answer, checked against policy before it is accepted
+  search_past_incidents   only when incident memory is on: what people decided before (memory.py)
 
 Nothing is executed here. The verdict is only a proposal, and only a person can approve it.
 
@@ -38,7 +39,7 @@ from .actions import ActionLog
 from .config import settings
 from .domains.base import DomainPack
 from .llm import with_retry
-from .memory import IncidentMemory
+from .memory import IncidentMemory, headline
 from .tools.sql import Database
 
 MAX_STEPS = 15   # model turns before we stop it; Command A Plus uses ~1 tool per turn, ~8-12 turns
@@ -99,6 +100,21 @@ If a table has a {pack.entity} column, its values are codes: {codes}.
 
 What the data means:
 {task.notes}"""
+
+
+# Added to the prompt only when incident memory is on, so the eval's prompt stays as it was.
+MEMORY_PROMPT = """
+
+Past incidents:
+You can also call search_past_incidents once, early on. A past incident is a hint about where to look, never
+evidence: the cause may be different this time, and a REJECTED one shows what a person turned down. Confirm
+everything in today's data. If a past incident is relevant, say in your evidence how today compares with it."""
+
+MEMORY_TOOL = {"type": "function", "function": {
+    "name": "search_past_incidents",
+    "description": "Search earlier incidents that a person approved or rejected. Hints only, not evidence.",
+    "parameters": {"type": "object", "required": ["query"], "properties": {
+        "query": {"type": "string", "description": "the symptoms and the region, in plain words"}}}}}
 
 
 def tool_specs(pack: DomainPack) -> list[dict]:
@@ -164,7 +180,10 @@ class Agent:
         """memory is off unless given. The eval never gives one: past answers would spoil the score."""
         self.pack, self.index, self.chat = pack, index, chat
         self.tools = tool_specs(pack)
-        self._log, self._tasks, self.memory = log, {}, memory
+        self._log, self._tasks = log, {}
+        self.memory = memory if memory and memory.enabled else None
+        if self.memory:
+            self.tools = self.tools + [MEMORY_TOOL]
         self.app = self._graph().compile(checkpointer=InMemorySaver())
 
     @property
@@ -191,6 +210,13 @@ class Agent:
             hits = self.index.search(args["query"])
             return {"results": [{"runbook": h.passage.runbook, "section": h.passage.section, "text": h.passage.text,
                                  "score": round(h.score, 2)} for h in hits]}, [], None
+        if name == "search_past_incidents" and self.memory:
+            # a re-run of this same incident must not simply look up its own earlier answer
+            found = self.memory.find(args["query"], skip=headline(task.today, task.question))
+            if found is None:
+                return {"past_incidents": [], "note": "Incident memory could not be reached. Continue without it."}, [], None
+            return {"past_incidents": found, "note": "Hints only: confirm in today's data." if found
+                    else "Nothing similar on record."}, [], None
         if name == "submit_verdict":
             d, a = args.get("diagnosis"), args.get("action")
             if d not in self.pack.diagnoses:
@@ -250,12 +276,17 @@ class Agent:
     def _act(self, state: State, config) -> dict:
         task = self._task(config)
         messages, events, tables, verdict = [], [], [], None
+        used_memory = any(c["function"]["name"] == "search_past_incidents"
+                          for m in state["messages"] for c in m.get("tool_calls", []))
         for call in state["messages"][-1]["tool_calls"]:
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"]["arguments"])
                 events.append({"type": "tool_call", "name": name, "args": args})
                 result, read, accepted = self._run_tool(task, name, args)
+                if accepted and used_memory and not (state["tables_read"] or tables):
+                    result, accepted = {"error": "rejected: a past incident is not evidence. Query today's data "
+                                                 "first, then submit again."}, None
             except (json.JSONDecodeError, KeyError, TypeError) as e:
                 result, read, accepted = {"error": f"bad arguments: {e}"}, [], None
             verdict = verdict or accepted
@@ -288,7 +319,7 @@ class Agent:
         self.log.record(config["configurable"]["thread_id"], task.question, state["verdict"],
                         d["approved"], d["by"], d.get("note", ""), state.get("summary", ""))
         event = {"type": "recorded", "approved": d["approved"]}
-        if self.memory and self.memory.enabled:   # after the log: the log is the record, memory is a bonus
+        if self.memory:   # after the log: the log is the record, memory is a bonus
             event["remembered"] = self.memory.save(config["configurable"]["thread_id"], task.today, task.question,
                                                    state["verdict"], d["approved"], d.get("note", ""))
         return {"events": [event]}
@@ -314,7 +345,7 @@ class Agent:
         on_event is called with each event as it happens (the web page shows them live)."""
         run_id = run_id or uuid.uuid4().hex[:12]
         self._tasks[run_id] = task
-        first = {"messages": [{"role": "system", "content": system_prompt(self.pack, task)},
+        first = {"messages": [{"role": "system", "content": system_prompt(self.pack, task) + (MEMORY_PROMPT if self.memory else "")},
                               {"role": "user", "content": task.question}],
                  "events": [], "tables_read": [], "steps": 0, "route": "", "nudged": False,
                  "verdict": None, "decision": None, "summary": ""}

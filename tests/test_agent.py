@@ -144,3 +144,51 @@ def test_prompt_is_built_from_the_pack_and_the_database(task):
     assert all(d in p for d in PACK.diagnoses) and all(a in p for a in PACK.actions)
     assert "network_daily(region, day, dropped_call_pct" in p   # real schema from the database
     assert "'QC' = Quebec" in p                                 # codes, so it doesn't filter on 'Quebec'
+
+
+# ---- incident memory: a hint, never evidence ----
+
+def with_memory(script, works=True):
+    from test_approval import FakeMemory
+    memory = FakeMemory(works)
+    return Agent(PACK, FakeIndex(), script, memory=memory), memory
+
+
+LOOK_BACK = call("search_past_incidents", query="dropped calls in Quebec")
+LOOK_NOW = call("query_data", sql="SELECT day, dropped_call_pct FROM network_daily WHERE region='QC'")
+
+
+def results(out, name):
+    return [e["result"] for e in out["events"] if e["type"] == "tool_result" and e["name"] == name]
+
+
+def test_agent_can_look_up_past_incidents(task):
+    script = Script(turn(LOOK_BACK), turn(LOOK_NOW), turn(call("submit_verdict", **VERDICT)))
+    agent, memory = with_memory(script)
+    out = agent.run(task)
+    assert out["status"] == "awaiting_approval"
+    assert "old1" in results(out, "search_past_incidents")[0]["past_incidents"][0]["text"]
+    assert memory.asked == [("dropped calls in Quebec", f"on {task.today}: {task.question}")]   # skips its own re-runs
+    assert out["tables_read"] == ["network_daily"]       # a past incident does not count as data checked
+
+
+def test_verdict_from_memory_alone_is_refused(task):
+    script = Script(turn(LOOK_BACK), turn(call("submit_verdict", **VERDICT)),
+                    turn(LOOK_NOW), turn(call("submit_verdict", **VERDICT)))
+    out = with_memory(script)[0].run(task)
+    first, second = results(out, "submit_verdict")
+    assert "not evidence" in first["error"] and second["status"] == "queued for human approval"
+
+
+def test_unreachable_memory_does_not_stop_the_investigation(task):
+    script = Script(turn(LOOK_BACK), turn(LOOK_NOW), turn(call("submit_verdict", **VERDICT)))
+    out = with_memory(script, works=False)[0].run(task)
+    assert out["status"] == "awaiting_approval"
+    assert "could not be reached" in results(out, "search_past_incidents")[0]["note"]
+
+
+def test_without_memory_the_tool_and_prompt_are_unchanged(task):   # so eval scores stay comparable
+    script = Script(turn(call("submit_verdict", **VERDICT)))
+    Agent(PACK, FakeIndex(), script).run(task)
+    assert script.offered[0][0] == ["query_data", "search_runbooks", "submit_verdict"]
+    assert script.seen[0][0]["content"] == system_prompt(PACK, task)

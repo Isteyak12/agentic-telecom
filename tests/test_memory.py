@@ -69,6 +69,11 @@ def test_find_puts_closest_first_and_drops_weak_matches():
     assert memory(FakeBackboard()).find("q") == []   # checked, nothing there
 
 
+def test_find_can_skip_earlier_runs_of_the_same_incident():
+    m = memory(FakeBackboard(scores=(0.1, 0.2, 0.3, 0.4, 0.45)))   # texts are "incident 0", "incident 1", ...
+    assert [f["text"] for f in m.find("q", skip="incident 0")] == ["incident 1", "incident 2", "incident 3"]
+
+
 def broken_json(request):
     return httpx.Response(200, text="<html>maintenance</html>")
 

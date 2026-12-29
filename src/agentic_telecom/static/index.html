@@ -187,6 +187,7 @@ function render(e) {
   if (e.type === "tool_call") {
     if (e.name === "query_data") return add(`<div class="k">query data</div><pre>${esc(e.args.sql)}</pre>`);
     if (e.name === "search_runbooks") return add(`<div class="k">search runbooks</div>${esc(e.args.query)}`);
+    if (e.name === "search_past_incidents") return add(`<div class="k">search past incidents</div>${esc(e.args.query)}`);
     if (e.name === "submit_verdict") return null;
     return add(`<div class="k">${esc(e.name)}</div>`);
   }
@@ -194,6 +195,10 @@ function render(e) {
     const r = e.result || {};
     if (r.error) return add(`<div class="k">tool said</div>${esc(r.error)}`, "err");
     if (r.rows) return add(`${miniChart(r.rows)}<details><summary>${r.rows.length} rows${r.note ? " · " + esc(r.note) : ""}</summary>${rowsTable(r.rows)}</details>`);
+    if (r.past_incidents) return add(r.past_incidents.length
+      ? `<details open><summary>${r.past_incidents.length} similar past incident${r.past_incidents.length > 1 ? "s" : ""} (hints, not evidence)</summary>` +
+        r.past_incidents.map((x) => `<p class="summary">${esc(x.text)}</p>`).join("") + `</details>`
+      : esc(r.note));
     if (r.results) return add(`<details><summary>${r.results.length} runbook passages: ` +
       r.results.map((x) => esc(`${x.runbook} ${x.section}`)).join(", ") + `</summary>` +
       r.results.map((x) => `<p><b>${esc(x.runbook)} · ${esc(x.section)}</b> <span class="muted">(${esc(x.score)})</span><br>${esc(x.text)}</p>`).join("") + `</details>`);

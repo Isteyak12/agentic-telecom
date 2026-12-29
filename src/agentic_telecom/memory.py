@@ -7,7 +7,7 @@ Backboard is only the notebook here. Cohere still does all the thinking. We use 
 Memory is a bonus, never a requirement: with no key, or when Backboard is down, save() returns False
 and find() returns None, and the investigation carries on without it.
 
-What leaves this computer: the question, the diagnosis, the action, the evidence, the decision and its
+What leaves this computer: the question, its date, the diagnosis, the action, the evidence, the decision and its
 note. The name of the person who decided stays in the local decision log (actions.py).
 """
 import logging
@@ -25,9 +25,10 @@ MAX_DISTANCE = 0.5   # search scores are distances: lower = closer. Matches furt
 log = logging.getLogger(__name__)
 
 
-def incident_text(run_id: str, question: str, verdict: dict, approved: bool, note: str = "") -> str:
-    """One incident as text. Search returns only the text, so the id and the decision must be in it."""
-    lines = [f"Incident {run_id}: {question}",
+def incident_text(run_id: str, day: str, question: str, verdict: dict, approved: bool, note: str = "") -> str:
+    """One incident as text. Search returns only the text, so the id, the date and the
+    decision must be in it."""
+    lines = [f"Incident {run_id} on {day}: {question}",
              f"Region: {verdict.get('region') or 'not given'}",
              f"Diagnosis: {verdict['diagnosis']}",
              f"Proposed action: {verdict['action']}",
@@ -35,7 +36,7 @@ def incident_text(run_id: str, question: str, verdict: dict, approved: bool, not
     if note:
         lines.append(f"Reviewer's note: {note}")
     if verdict.get("evidence"):
-        lines.append("Evidence: " + "; ".join(verdict["evidence"]))
+        lines.append("Evidence: " + "; ".join(str(e) for e in verdict["evidence"]))
     return "\n".join(lines)
 
 
@@ -53,10 +54,10 @@ class IncidentMemory:
     def enabled(self) -> bool:
         return self.api_key is not None
 
-    def save(self, run_id: str, question: str, verdict: dict, approved: bool, note: str = "") -> bool:
+    def save(self, run_id: str, day: str, question: str, verdict: dict, approved: bool, note: str = "") -> bool:
         """Store one decided incident. True if Backboard has it."""
-        text = incident_text(run_id, question, verdict, approved, note)
-        return self._try("save", lambda: self._call("POST", f"{self._memories()}", {"content": text})) is not None
+        return self._try("save", lambda: self._call("POST", self._memories(), {
+            "content": incident_text(run_id, day, question, verdict, approved, note)})) is not None
 
     def find(self, question: str, limit: int = 3) -> list[dict] | None:
         """Similar past incidents, closest first: [{"text", "distance"}].

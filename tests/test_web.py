@@ -71,6 +71,28 @@ def test_live_run_streams_events_and_writes_summary(client):
     assert done["status"] == "approved" and done["summary"].startswith("What happened")
 
 
+def test_page_is_told_whether_the_incident_was_remembered(client):
+    from test_approval import FakeMemory
+    c, service = client
+    replay = c.post("/api/runs", json={"case_id": "demo-qc", "mode": "replay"}).json()
+    live = c.post("/api/runs", json={"case_id": "quiet-on", "mode": "live"}).json()
+    service.agent().memory = memory = FakeMemory()
+    result = {}
+    for run in (replay, live):
+        wait(c, run["id"])
+        result[run["mode"]] = c.post(f"/api/runs/{run['id']}/decision", json={"approved": True, "by": "Sam"}).json()
+    assert result["replay"]["remembered"] is None       # a replay is not a new incident
+    assert result["live"]["remembered"] is True and len(memory.saved) == 1
+
+
+@pytest.mark.parametrize("public", ["0", "1"])
+def test_public_site_never_gets_a_memory(monkeypatch, public):
+    monkeypatch.setenv("AGENTIC_TELECOM_PUBLIC", public)
+    monkeypatch.setattr("agentic_telecom.tools.search.cohere_index", lambda pack: FakeIndex())
+    monkeypatch.setattr("agentic_telecom.agent.cohere_chat", lambda *a: None)
+    assert (web.default_service().make_agent().memory is None) == (public == "1")
+
+
 def test_bad_requests_get_clear_errors(client, tmp_path, task):
     c, service = client
     assert c.post("/api/runs", json={"case_id": "nope"}).status_code == 404

@@ -62,11 +62,13 @@ class Run:
     verdict: dict | None = None
     summary: str = ""
     error: str = ""
+    remembered: bool | None = None   # saved to incident memory? None = memory is off (or a replay)
     started: float = field(default_factory=time.time)
 
     def view(self) -> dict:
         return {"id": self.id, "case_id": self.case_id, "mode": self.mode, "question": self.question,
                 "status": self.status, "verdict": self.verdict, "summary": self.summary, "error": self.error,
+                "remembered": self.remembered,
                 "events": len(self.events), "seconds": round(time.time() - self.started, 1)}
 
 
@@ -162,6 +164,7 @@ class Service:
             out = self.agent().decide(run_id, approved, by, note)
             run.summary, run.status = out["summary"], out["status"]
             run.events += [e for e in out["events"] if e["type"] in ("decision", "summary", "recorded")]
+            run.remembered = next((e.get("remembered") for e in out["events"] if e["type"] == "recorded"), None)
         else:   # replay: logged like a real decision (not on the public demo); no summary without a live model
             if not self.public:
                 self.log.record(run_id, run.question, run.verdict, approved, by.strip(), note.strip(),
@@ -337,8 +340,10 @@ def default_service() -> Service:
     cases += [{"id": f"fcc:{c.id}", "question": c.question, "region": None, "group": group(f"fcc:{c.id}")} for c in REAL]
 
     def make_agent():
+        from .memory import IncidentMemory
         from .tools.search import cohere_index
-        return Agent(PACK, LockedIndex(cohere_index(PACK)), cohere_chat())
+        memory = None if public else IncidentMemory()   # strangers must not write what the agent later reads
+        return Agent(PACK, LockedIndex(cohere_index(PACK)), cohere_chat(), memory=memory)
 
     allow_live = os.getenv("AGENTIC_TELECOM_ALLOW_LIVE", "1") == "1"
     public = os.getenv("AGENTIC_TELECOM_PUBLIC", "0") == "1"

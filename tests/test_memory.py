@@ -41,17 +41,17 @@ def memory(handler) -> IncidentMemory:
 
 
 def test_text_carries_what_search_does_not_return():
-    text = incident_text("run-7", "Why are calls dropping?", VERDICT, approved=False, note="wrong region")
-    for part in ("run-7", "Why are calls dropping?", "QC", "bad_release", "rollback_release", "REJECTED",
+    text = incident_text("run-7", "2026-11-26", "Why are calls dropping?", VERDICT, approved=False, note="wrong region")
+    for part in ("run-7", "2026-11-26", "Why are calls dropping?", "QC", "bad_release", "rollback_release", "REJECTED",
                  "wrong region", "dropped calls doubled"):
         assert part in text
-    assert "APPROVED" in incident_text("run-8", "q", VERDICT, approved=True)
+    assert "APPROVED" in incident_text("run-8", "2026-11-26", "q", VERDICT, approved=True)
 
 
 def test_save_creates_the_notebook_once():
     fake = FakeBackboard()
     m = memory(fake)
-    assert m.save("r1", "q1", VERDICT, True) and m.save("r2", "q2", VERDICT, True)
+    assert m.save("r1", "2026-11-26", "q1", VERDICT, True) and m.save("r2", "2026-11-26", "q2", VERDICT, True)
     assert len(fake.assistants) == 1 and len(fake.saved) == 2
     assert fake.keys == {"test-key"}
 
@@ -59,7 +59,7 @@ def test_save_creates_the_notebook_once():
 def test_an_existing_notebook_is_reused():
     fake = FakeBackboard(assistants=[{"name": "something else", "assistant_id": "x"},
                                      {"name": "agentic-telecom-incidents", "assistant_id": "ours"}])
-    assert memory(fake).save("r1", "q", VERDICT, True)
+    assert memory(fake).save("r1", "2026-11-26", "q", VERDICT, True)
     assert fake.saved[0][0] == "/assistants/ours/memories" and len(fake.assistants) == 2
 
 
@@ -82,7 +82,7 @@ def no_connection(request):
     lambda r: httpx.Response(200, json={"unexpected": "shape"})])
 def test_backboard_trouble_never_stops_the_agent(handler):
     m = memory(handler)
-    assert m.save("r1", "q", VERDICT, True) is False
+    assert m.save("r1", "2026-11-26", "q", VERDICT, True) is False
     assert m.find("q") is None   # None, not []: "could not check" is not "nothing similar"
 
 
@@ -91,8 +91,12 @@ def test_without_a_key_nothing_is_called(monkeypatch):
     monkeypatch.setattr("agentic_telecom.memory.settings", replace(settings, backboard_api_key=None))
     fake = FakeBackboard()
     m = IncidentMemory(transport=httpx.MockTransport(fake))
-    assert not m.enabled and m.save("r1", "q", VERDICT, True) is False and m.find("q") is None
+    assert not m.enabled and m.save("r1", "2026-11-26", "q", VERDICT, True) is False and m.find("q") is None
     assert not fake.keys
+
+
+def test_a_badly_shaped_verdict_is_not_a_crash():
+    assert memory(FakeBackboard()).save("r1", "2026-11-26", "q", {"evidence": [1]}, True) is False
 
 
 @pytest.mark.live
@@ -100,9 +104,9 @@ def test_without_a_key_nothing_is_called(monkeypatch):
 def test_live_save_and_find():
     m = IncidentMemory(notebook=f"test-{uuid.uuid4().hex[:8]}")   # own notebook, deleted afterwards
     try:
-        assert m.save("t1", "Why are calls dropping in Quebec since the tower software update?", VERDICT, True)
-        assert m.save("t2", "Why is data slow in Ontario?", {"region": "ON", "diagnosis": "fibre_cut",
-                                                            "action": "reroute_traffic"}, True)
+        assert m.save("t1", "2026-11-26", "Why are calls dropping in Quebec since the tower software update?", VERDICT, True)
+        assert m.save("t2", "2026-11-26", "Why is data slow in Ontario?",
+                      {"region": "ON", "diagnosis": "fibre_cut", "action": "reroute_traffic"}, True)
         found = m.find("calls keep dropping in Quebec after an upgrade")
         assert found and "Incident t1" in found[0]["text"]
         print([(f["distance"], f["text"][:12]) for f in found])

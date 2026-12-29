@@ -240,6 +240,8 @@ function enableDecision(run) {
         diagnosis: run.verdict.diagnosis, action: run.verdict.action, region: run.verdict.region,
         decided_by: by.value.trim(), note: note.trim()});
       if (done.summary) add(`<div class="k">root-cause summary</div><div class="summary">${esc(done.summary)}</div>`);
+      if (done.remembered === true) add("Saved to incident memory (Backboard).", "plan");
+      if (done.remembered === false) add("Decision logged, but incident memory could not be reached.", "plan");
       loadLog();
     } catch (err) { add(esc(err.message), "err"); }
   };

@@ -9,7 +9,8 @@
 - act:       we run the tools it asked for and hand back the results.
 - approve:   the run stops and waits for a person (LangGraph interrupt).
 - summarize: after approval only, the model writes the root-cause summary for the record.
-- record:    the decision (approved or rejected, by whom, why) goes into the decision log.
+- record:    the decision (approved or rejected, by whom, why) goes into the decision log and,
+             if incident memory is on, into the memory for later incidents (memory.py).
 
 The model never touches data directly; it can only ask for these three tools:
   query_data       read-only SQL (tools/sql.py)
@@ -37,6 +38,7 @@ from .actions import ActionLog
 from .config import settings
 from .domains.base import DomainPack
 from .llm import with_retry
+from .memory import IncidentMemory
 from .tools.sql import Database
 
 MAX_STEPS = 15   # model turns before we stop it; Command A Plus uses ~1 tool per turn, ~8-12 turns
@@ -157,10 +159,12 @@ class Agent:
     where it stopped. (In memory for now; the app step can swap in a database-backed checkpointer.)
     """
 
-    def __init__(self, pack: DomainPack, index, chat: ChatFn, log: ActionLog | None = None):
+    def __init__(self, pack: DomainPack, index, chat: ChatFn, log: ActionLog | None = None,
+                 memory: IncidentMemory | None = None):
+        """memory is off unless given. The eval never gives one: past answers would spoil the score."""
         self.pack, self.index, self.chat = pack, index, chat
         self.tools = tool_specs(pack)
-        self._log, self._tasks = log, {}
+        self._log, self._tasks, self.memory = log, {}, memory
         self.app = self._graph().compile(checkpointer=InMemorySaver())
 
     @property
@@ -283,7 +287,11 @@ class Agent:
         d, task = state["decision"], self._task(config)
         self.log.record(config["configurable"]["thread_id"], task.question, state["verdict"],
                         d["approved"], d["by"], d.get("note", ""), state.get("summary", ""))
-        return {"events": [{"type": "recorded", "approved": d["approved"]}]}
+        event = {"type": "recorded", "approved": d["approved"]}
+        if self.memory and self.memory.enabled:   # after the log: the log is the record, memory is a bonus
+            event["remembered"] = self.memory.save(config["configurable"]["thread_id"], task.today, task.question,
+                                                   state["verdict"], d["approved"], d.get("note", ""))
+        return {"events": [event]}
 
     def _graph(self) -> StateGraph:
         g = StateGraph(State)
@@ -386,7 +394,7 @@ if __name__ == "__main__":   # python -m agentic_telecom.agent demo-qc   (or fcc
     task, right, must = task_for(sys.argv[1])
     index = cohere_index(PACK)
     print(f"Q: {task.question}\n")
-    agent = Agent(PACK, index, cohere_chat())
+    agent = Agent(PACK, index, cohere_chat(), memory=IncidentMemory())
     out = agent.start(task)
     for e in out["events"]:
         _print(e)

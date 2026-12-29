@@ -85,3 +85,42 @@ def test_two_runs_wait_independently(task, tmp_path):
     a, b = agent.start(task)["run_id"], agent.start(task)["run_id"]
     agent.decide(b, approved=False, by="Sam")
     assert (agent.status(a)["status"], agent.status(b)["status"]) == ("awaiting_approval", "rejected")
+
+
+class FakeMemory:
+    enabled = True
+
+    def __init__(self, works=True):
+        self.works, self.saved = works, []
+
+    def save(self, *incident):
+        self.saved.append(incident)
+        return self.works
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_every_decision_is_remembered_without_the_persons_name(task, tmp_path, approved):
+    memory = FakeMemory()
+    agent = Agent(PACK, FakeIndex(), Script(turn(call("submit_verdict", **VERDICT)), text("What happened...")),
+                  ActionLog(tmp_path / "a.db"), memory)
+    run = agent.start(task)["run_id"]
+    assert memory.saved == []                           # nothing is saved before a person decides
+    done = agent.decide(run, approved, by="Priya", note="crew on site")
+    [saved] = memory.saved
+    assert saved == (run, task.today, task.question, done["verdict"], approved, "crew on site")
+    assert "Priya" not in str(saved)
+    assert done["events"][-1] == {"type": "recorded", "approved": approved, "remembered": True}
+
+
+def test_memory_failure_does_not_lose_the_decision(task, tmp_path):
+    agent = Agent(PACK, FakeIndex(), Script(turn(call("submit_verdict", **VERDICT))),
+                  ActionLog(tmp_path / "a.db"), FakeMemory(works=False))
+    done = agent.decide(agent.start(task)["run_id"], approved=False, by="Sam")
+    assert done["status"] == "rejected" and len(agent.log.all()) == 1
+    assert done["events"][-1]["remembered"] is False
+
+
+def test_memory_is_off_by_default(task, tmp_path):      # the eval builds its agents this way
+    agent, _ = proposing_agent(tmp_path)
+    done = agent.decide(agent.start(task)["run_id"], approved=False, by="Sam")
+    assert agent.memory is None and "remembered" not in done["events"][-1]
